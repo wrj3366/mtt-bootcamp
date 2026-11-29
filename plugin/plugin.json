@@ -1,0 +1,13 @@
+{
+  "name": "mtt-bootcamp",
+  "displayName": "MTT 锦标赛训练营",
+  "version": "1.0.0",
+  "description": "德州扑克互动训练营（MTT 锦标赛 26 课 + 6 人桌现金局 22 课 + 模拟赛牌桌），在右侧栏边打牌边直连财哥做实时讲解、多轮追问与赛后复盘。",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "打开 MTT 锦标赛训练营右侧栏面板",
+    "启动 MTT 训练营本地网页服务（http://127.0.0.1:8787）",
+    "帮我复盘刚刚在 MTT 训练营打的这手牌"
+  ],
+  "author": "jack"
+}

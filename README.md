@@ -11,13 +11,17 @@
 
 ## 怎么用
 
-- **本地**：双击 `index.html`，用浏览器打开。
-- **在线**：在仓库的 Settings → Pages 里，选择从 `main` 分支的根目录发布，就能得到一个网址。
-- **接入 AI 时**：如果浏览器直连 AI 接口被跨域限制拦住，就在项目文件夹里运行下面的命令（需要 Node.js 18 或更高版本），然后打开 http://127.0.0.1:8787 。
+- **方式一 · Antigravity 右侧栏原生插件（免 Key 直连财哥）**：
+  1. 在项目目录运行 `node install-plugin.mjs` 同步插件到 `~/.gemini/config/plugins/mtt-bootcamp/`；
+  2. 在 Antigravity 右侧辅助栏打开「MTT 训练营」（或在对话中点击 `[MTT 训练营](sidecar://mtt-bootcamp/arena/)` 胶囊），即可边打牌边直连财哥讲解、多轮追问，或一键「发到左边深聊 ↗」在主聊天窗展开深度复盘。
+- **方式二 · 独立浏览器网页（同样免 Key 直连财哥，进度与右侧栏实时互通）**：
+  在项目文件夹里运行下面的命令（需要 Node.js 18 或更高版本），然后打开 http://127.0.0.1:8787 ：
 
   ```bash
   node server.mjs
   ```
+
+- **纯静态打开**：双击 `index.html` 或发布到 GitHub Pages 也可离线学习课程、练习场和内置规则教练（不含本地 AI 转发）。
 
 ## 内容
 

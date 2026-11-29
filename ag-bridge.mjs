@@ -1,0 +1,281 @@
+// Shared Antigravity local bridge & persistent store for MTT Bootcamp
+// Used by both `server.mjs` (browser http://127.0.0.1:8787) and the Antigravity Sidecar plugin.
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { dirname, join } from 'node:path';
+
+const APP_DATA_DIR = resolveAppDataDir();
+const DATA_DIR = join(APP_DATA_DIR, 'mtt-bootcamp');
+const RUNTIME_FILE = join(DATA_DIR, 'runtime.json');
+const STORE_FILE = join(DATA_DIR, 'store.json');
+const VALID_TIERS = new Set(['flash_lite', 'flash', 'pro']);
+
+function resolveAppDataDir() {
+  const execDir = process.env.ANTIGRAVITY_EXECUTABLE_DATA_DIR || '';
+  if (execDir) {
+    // <appData>/sidecar_data/<plugin>/<sidecar>/data -> walk up to <appData>
+    let cur = execDir;
+    for (let i = 0; i < 6; i++) {
+      const p = dirname(cur);
+      if (!p || p === cur) break;
+      if (existsSync(join(p, 'brain'))) return p;
+      cur = p;
+    }
+  }
+  return join(homedir(), '.gemini', 'antigravity');
+}
+
+function ensureDataDir() {
+  if (!existsSync(DATA_DIR)) mkdirSync(DATA_DIR, { recursive: true, mode: 0o700 });
+}
+
+function writeJsonAtomic(filePath, obj, mode = 0o600) {
+  ensureDataDir();
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync(tmp, JSON.stringify(obj, null, 2), { encoding: 'utf8', mode });
+  renameSync(tmp, filePath);
+}
+
+export function syncRuntimeFromEnv() {
+  const lsAddress = (process.env.ANTIGRAVITY_LS_ADDRESS || '').trim();
+  const csrfToken = (process.env.ANTIGRAVITY_CSRF_TOKEN || '').trim();
+  const projectId = (process.env.ANTIGRAVITY_PROJECT_ID || '').trim();
+  if (lsAddress && csrfToken) {
+    try {
+      writeJsonAtomic(RUNTIME_FILE, {
+        lsAddress,
+        csrfToken,
+        projectId,
+        updatedAt: Date.now(),
+      });
+    } catch {
+      // ignore write failure in restricted envs
+    }
+    return { lsAddress, csrfToken, projectId };
+  }
+  try {
+    if (existsSync(RUNTIME_FILE)) {
+      const cached = JSON.parse(readFileSync(RUNTIME_FILE, 'utf8'));
+      if (cached?.lsAddress && cached?.csrfToken) return cached;
+    }
+  } catch {
+    // ignore corrupt cache
+  }
+  return { lsAddress: '', csrfToken: '', projectId: '' };
+}
+
+export async function probeAntigravity() {
+  const rt = syncRuntimeFromEnv();
+  if (!rt.lsAddress || !rt.csrfToken) return { available: false, reason: '未检测到 Antigravity 运行参数' };
+  try {
+    const r = await fetch(`http://${rt.lsAddress}/healthz`, {
+      method: 'GET',
+      signal: AbortSignal.timeout(2000),
+    });
+    return { available: r.ok, lsAddress: rt.lsAddress };
+  } catch (e) {
+    return { available: false, reason: e?.message || '无法连接本机 Antigravity 服务' };
+  }
+}
+
+async function callConversationRpc(method, payload, timeoutMs = 15000) {
+  const rt = syncRuntimeFromEnv();
+  if (!rt.lsAddress || !rt.csrfToken) {
+    throw new Error('未检测到 Antigravity 会话凭证，请在 Antigravity 内启动服务或使用右侧栏插件');
+  }
+  const res = await fetch(`http://${rt.lsAddress}/product.v1.ConversationService/${method}`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Connect-Protocol-Version': '1',
+      'x-antigravity-csrf-token': rt.csrfToken,
+    },
+    body: JSON.stringify(payload || {}),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error(`ConversationService/${method} 返回了非 JSON 响应 (HTTP ${res.status})`);
+  }
+  if (!res.ok) {
+    const msg = json?.message || json?.error?.message || text.slice(0, 160);
+    throw new Error(`ConversationService/${method} 失败 (HTTP ${res.status}): ${msg}`);
+  }
+  return { json, rt };
+}
+
+function buildInlinePrompt(messages) {
+  const sysParts = [];
+  const turns = [];
+  for (const m of Array.isArray(messages) ? messages : []) {
+    if (!m || typeof m.content !== 'string') continue;
+    const txt = m.content.trim();
+    if (!txt) continue;
+    if (m.role === 'system') sysParts.push(txt);
+    else if (m.role === 'assistant') turns.push({ speaker: '财哥（教练）', text: txt });
+    else turns.push({ speaker: '杰哥', text: txt });
+  }
+  const header = [
+    '【执行要求（最高优先级）】',
+    '这是来自本地「MTT 锦标赛训练营」页面的内嵌 AI 请求。',
+    '1. 严禁调用任何工具（不要读文件、不要执行命令、不要联网搜索），必须直接生成最终文本回复！',
+    '2. 你是财哥（杰哥的实战德扑与交易教练），请严格遵守下方的角色、字数与格式要求（若要求只输出 JSON，则只输出纯 JSON 对象）。',
+  ].join('\n');
+
+  const blocks = [header];
+  if (sysParts.length) {
+    blocks.push(`【教练角色与规则】\n${sysParts.join('\n')}`);
+  }
+  if (turns.length === 1) {
+    blocks.push(`【当前牌局 / 问题】\n${turns[0].text}`);
+  } else if (turns.length > 1) {
+    const history = turns
+      .slice(0, -1)
+      .map((t) => `${t.speaker}：${t.text}`)
+      .join('\n\n');
+    blocks.push(`【前序对话记录】\n${history}`);
+    blocks.push(`【杰哥最新追问】\n${turns[turns.length - 1].text}\n\n请紧扣上述牌局直接回答最新追问：`);
+  }
+  return blocks.join('\n\n');
+}
+
+function extractReplyFromTranscript(convId) {
+  if (!convId || !/^[0-9a-f-]{8,}$/i.test(convId)) return null;
+  const logDir = join(APP_DATA_DIR, 'brain', convId, '.system_generated', 'logs');
+  const fullPath = join(logDir, 'transcript_full.jsonl');
+  const compactPath = join(logDir, 'transcript.jsonl');
+  const target = existsSync(fullPath) ? fullPath : existsSync(compactPath) ? compactPath : '';
+  if (!target) return null;
+
+  let raw = '';
+  try {
+    raw = readFileSync(target, 'utf8');
+  } catch {
+    return null;
+  }
+  const lines = raw.split('\n').filter(Boolean);
+  let lastText = null;
+  let hasPendingTools = false;
+  for (const line of lines) {
+    try {
+      const step = JSON.parse(line);
+      if (step.source === 'MODEL' && step.type === 'PLANNER_RESPONSE' && step.status === 'DONE') {
+        const calls = Array.isArray(step.tool_calls) && step.tool_calls.length > 0;
+        hasPendingTools = calls;
+        if (!calls && typeof step.content === 'string' && step.content.trim()) {
+          lastText = step.content.trim();
+        }
+      }
+    } catch {
+      // ignore partial line while writing
+    }
+  }
+  if (hasPendingTools) return null;
+  return lastText;
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function antigravityChat({ messages, model = 'flash', timeoutMs = 55000 } = {}) {
+  const tier = VALID_TIERS.has(String(model || '').trim()) ? String(model).trim() : 'flash';
+  const promptText = buildInlinePrompt(messages);
+  const { json: created } = await callConversationRpc('CreateConversation', {
+    title: 'MTT 训练营内嵌教练',
+    model: tier,
+    tags: ['mtt-bootcamp-inline'],
+    prompt: [{ text: promptText }],
+  });
+  const convId = created?.conversation?.id;
+  if (!convId) throw new Error('未能创建本地 Antigravity 会话');
+
+  const deadline = Date.now() + timeoutMs;
+  try {
+    while (Date.now() < deadline) {
+      await sleep(300);
+      let state = '';
+      try {
+        const { json: info } = await callConversationRpc('GetConversation', { conversationId: convId }, 8000);
+        const conv = info?.conversation || info;
+        state = conv?.state?.runState || '';
+      } catch {
+        // transient poll error
+      }
+
+      const reply = extractReplyFromTranscript(convId);
+      if (reply && state !== 'RUN_STATE_RUNNING') {
+        return reply;
+      }
+      if (state === 'RUN_STATE_CANCELLING') {
+        throw new Error('本地会话已取消');
+      }
+    }
+    const fallback = extractReplyFromTranscript(convId);
+    if (fallback) return fallback;
+    throw new Error('等待财哥响应超时，请稍后重试');
+  } finally {
+    callConversationRpc('DeleteConversation', { conversationId: convId }, 8000).catch(() => {});
+  }
+}
+
+export async function openCaigeConversation({ title, contextText, question, model = 'pro' } = {}) {
+  const tier = VALID_TIERS.has(String(model || '').trim()) ? String(model).trim() : 'pro';
+  const rt = syncRuntimeFromEnv();
+  const prompt = [
+    '财哥，这是我在「MTT 锦标赛训练营」刚遇到的一道牌局/复盘，帮我深入拆解一下：',
+    '',
+    String(contextText || '').trim(),
+    question ? `\n我想重点问的是：${String(question).trim()}` : '\n请结合位置、筹码深度（BB）、底池赔率 / 胜率或 ICM 帮我详细讲讲这手牌该怎么思考，以及实战中怎么举一反三。',
+  ].join('\n');
+
+  const payload = {
+    ...(rt.projectId ? { projectId: rt.projectId } : {}),
+    title: (title || 'MTT 训练营 · 牌局深聊').slice(0, 80),
+    model: tier,
+    tags: ['mtt-bootcamp', 'poker-review'],
+    prompt: [{ text: prompt }],
+  };
+  const { json: created } = await callConversationRpc('CreateConversation', payload);
+  const convId = created?.conversation?.id;
+  if (!convId) throw new Error('创建左侧复盘会话失败');
+  return { conversationId: convId, title: payload.title };
+}
+
+export function readSharedStore() {
+  try {
+    if (existsSync(STORE_FILE)) {
+      const j = JSON.parse(readFileSync(STORE_FILE, 'utf8'));
+      if (j && typeof j === 'object') return j;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+export function patchSharedStore(patch) {
+  if (!patch || typeof patch !== 'object') return readSharedStore();
+  const cur = readSharedStore();
+  const ALLOWED_KEYS = ['state', 'simSave', 'cashSave', 'mttCfg', 'cashCfg', 'ai', 'tab'];
+  for (const k of ALLOWED_KEYS) {
+    if (Object.prototype.hasOwnProperty.call(patch, k)) {
+      if (k === 'state' && cur.state && patch.state) {
+        // Keep newer course progress if timestamps exist
+        if ((patch.state.updatedAt || 0) >= (cur.state.updatedAt || 0)) {
+          cur.state = patch.state;
+        }
+      } else {
+        cur[k] = patch[k];
+      }
+    }
+  }
+  cur._savedAt = Date.now();
+  try {
+    writeJsonAtomic(STORE_FILE, cur);
+  } catch {
+    // ignore
+  }
+  return cur;
+}

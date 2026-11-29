@@ -12,7 +12,7 @@ img{max-width:100%}
 </style>
 <title>MTT 锦标赛训练营</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;900&family=Noto+Sans+SC:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;900&family=Noto+Sans+SC:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'">
 <style>
 /* Layout: one felt table surface; a brass tab rail switches between the 8-week course and the drills it sends you to. Deliberately single dark look (casino felt). */
 :root{
@@ -309,23 +309,23 @@ footer{margin-top:36px;color:var(--muted);font-size:12.5px;border-top:1px solid 
   </div>
   <div id="simEnd" class="table" hidden></div>
   <details class="table" id="aiBox">
-    <summary><b>AI 设置</b> <span class="note">（可选，支持 DeepSeek、通义千问、Kimi 等 OpenAI 兼容接口）</span></summary>
+    <summary><b>AI 教练设置</b> <span class="note" id="aiSumNote">（默认接入财哥 · Antigravity 本地免 Key，也支持外部接口）</span></summary>
     <div class="grid2" style="margin-top:14px">
       <div style="display:grid;gap:10px">
-        <label class="f">服务商 <select id="aiPreset"></select></label>
-        <label class="f">接口地址（Base URL）<input type="text" id="aiBase" spellcheck="false" placeholder="https://api.deepseek.com"></label>
-        <label class="f">模型 <input type="text" id="aiModel" spellcheck="false"></label>
-        <label class="f">API Key <input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="sk-..."></label>
-        <label class="f">请求方式 <select id="aiVia"><option value="direct">浏览器直连</option><option value="proxy">本地服务</option></select></label>
+        <label class="f">AI 通道 <select id="aiPreset"></select></label>
+        <label class="f" id="aiBaseWrap">接口地址（Base URL）<input type="text" id="aiBase" spellcheck="false" placeholder="https://api.deepseek.com"></label>
+        <label class="f"><span id="aiModelLbl">模型档位</span> <input type="text" id="aiModel" spellcheck="false"></label>
+        <label class="f" id="aiKeyWrap">API Key <input type="password" id="aiKey" autocomplete="off" spellcheck="false" placeholder="sk-..."></label>
+        <label class="f" id="aiViaWrap">请求方式 <select id="aiVia"><option value="direct">浏览器直连</option><option value="proxy">本地服务</option></select></label>
       </div>
       <div style="display:grid;gap:10px;align-content:start">
-        <label class="note"><input type="checkbox" id="aiCoach"> 我选错时，自动请 AI 讲解</label>
-        <label class="note"><input type="checkbox" id="aiOpp"> 让 AI 扮演对手（更像真人，但每步要等几秒，也更费 token）</label>
-        <label class="note"><input type="checkbox" id="aiReview"> 比赛结束后自动请 AI 复盘</label>
+        <label class="note"><input type="checkbox" id="aiCoach"> 我选错时，自动请财哥讲解</label>
+        <label class="note"><input type="checkbox" id="aiOpp"> 让 AI 扮演对手（更像真人，但每步要等几秒）</label>
+        <label class="note"><input type="checkbox" id="aiReview"> 比赛结束后自动请财哥复盘</label>
         <div class="row"><button class="btn gold sm" id="aiTest">测试连接</button><button class="btn ghost sm" id="aiClear">清除 API Key</button></div>
         <p class="note" id="aiStatus"></p>
         <p class="note" id="aiNote"></p>
-        <p class="note">如果浏览器直连失败（跨域限制），在项目文件夹里运行 <code>node server.mjs</code>，打开 http://127.0.0.1:8787 ，再把请求方式改成“本地服务”。模型名称以服务商文档为准，可以自行修改。</p>
+        <p class="note" id="aiHelp">选「财哥（Antigravity 本地 · 免 Key）」时，直接调用你本机 Antigravity 的 AI 能力，无需任何 API Key；网页版（<code>node server.mjs</code>）与右侧栏插件自动共享学习进度与牌局存档。</p>
       </div>
     </div>
   </details>
@@ -350,7 +350,7 @@ footer{margin-top:36px;color:var(--muted);font-size:12.5px;border-top:1px solid 
     </div>
     <div class="table" style="display:grid;gap:14px;align-content:start">
       <div id="dVerdict" class="verdict"></div>
-      <div id="dAIRow" class="row" hidden><button class="btn ghost sm" id="dAIBtn">问 AI（可以追问）</button></div>
+      <div id="dAIRow" class="row" hidden><button class="btn ghost sm" id="dAIBtn">问财哥（可追问）</button><button class="btn ghost sm" id="dLeftBtn">发到左边深聊 ↗</button></div>
       <div id="dAI" hidden></div>
       <div id="dGridWrap" hidden>
         <div class="row" style="justify-content:space-between;margin-bottom:6px"><h3 id="dGridTitle">推荐范围</h3><span class="note mono" id="dGridLbl"></span></div>
@@ -492,7 +492,32 @@ const shuffle=a=>{a=a.slice();for(let i=a.length-1;i>0;i--){const j=Math.floor(M
 const lerp=(xs,ys,x)=>{if(x<=xs[0])return ys[0];for(let i=1;i<xs.length;i++){if(x<=xs[i]){const t=(x-xs[i-1])/(xs[i]-xs[i-1]);return ys[i-1]+t*(ys[i]-ys[i-1])}}return ys[ys.length-1]*xs[xs.length-1]/x};
 const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const wait=ms=>new Promise(r=>setTimeout(r,reduce?Math.min(ms,80):ms));
-const ls={get(k,d){try{const v=localStorage.getItem('mtt_'+k);return v==null?d:JSON.parse(v)}catch(e){return d}},set(k,v){try{localStorage.setItem('mtt_'+k,JSON.stringify(v))}catch(e){}}};
+const inSidecar=()=>!!(window.sidecar&&typeof window.sidecar.fetch==='function');
+const apiFetch=(p,o)=>inSidecar()?window.sidecar.fetch(p,o):fetch(p,o);
+const bootStore=(window.__MTT_INITIAL_STORE__&&typeof window.__MTT_INITIAL_STORE__==='object')?window.__MTT_INITIAL_STORE__:{};
+const memStore=Object.assign({},bootStore);
+let diskPatch={},diskTimer=null,diskReady=inSidecar();
+function flushDiskStore(){
+  const patch=diskPatch;diskPatch={};diskTimer=null;
+  if(!diskReady||!Object.keys(patch).length)return;
+  apiFetch('/api/store',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({patch})}).catch(()=>{});
+}
+const ls={
+  get(k,d){
+    let lv=undefined;
+    try{const raw=localStorage.getItem('mtt_'+k);if(raw!=null)lv=JSON.parse(raw)}catch(e){}
+    const sv=Object.prototype.hasOwnProperty.call(memStore,k)?memStore[k]:undefined;
+    if(k==='state'&&lv&&sv)return (sv.updatedAt||0)>(lv.updatedAt||0)?sv:lv;
+    if(lv!==undefined)return lv;
+    if(sv!==undefined)return sv;
+    return d;
+  },
+  set(k,v){
+    memStore[k]=v;
+    try{localStorage.setItem('mtt_'+k,JSON.stringify(v))}catch(e){}
+    if(diskReady){diskPatch[k]=v;clearTimeout(diskTimer);diskTimer=setTimeout(flushDiskStore,350)}
+  }
+};
 let toastT;function toast(t){const el=$('toast');el.textContent=t;el.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>el.hidden=true,3200)}
 
 function cardEl(c,opts={}){
@@ -617,6 +642,29 @@ async function pushSync(){
   syncBusy=false;if(syncAgain){syncAgain=false;pushSync()}
 }
 async function initSync(){
+  if(inSidecar()||/^https?:$/.test(location.protocol)){
+    try{
+      const r=await apiFetch('/api/store');
+      if(r.ok){
+        const j=await r.json(),st=(j&&j.store)||{};
+        diskReady=true;
+        let changed=false;
+        ['simSave','cashSave','mttCfg','cashCfg','ai','tab'].forEach(k=>{
+          if(st[k]!==undefined&&memStore[k]===undefined){memStore[k]=st[k];try{localStorage.setItem('mtt_'+k,JSON.stringify(st[k]))}catch(e){}changed=true}
+        });
+        if(st.state&&(st.state.updatedAt||0)>(P.updatedAt||0)){
+          P=Object.assign({},P0,st.state);P.visit=Object.assign({stages:[],icm:[],mcalc:false},P.visit);
+          memStore.state=P;try{localStorage.setItem('mtt_state',JSON.stringify(P))}catch(e){}
+          changed=true;
+        }else if(P.updatedAt&&(!st.state||(P.updatedAt||0)>(st.state.updatedAt||0))){
+          diskPatch.state=P;flushDiskStore();
+        }
+        if(changed){renderAll();renderScnPick()}
+        setSync(inSidecar()?'进度已保存在本机（与网页端实时互通）':'进度已同步到本机（与 Antigravity 右侧栏互通）');
+        return;
+      }
+    }catch(e){}
+  }
   const c=window.claude;if(!c||typeof c.use!=='function')return;
   try{
     const [db,user]=await Promise.all([c.use('db'),c.use('user')]);
@@ -1628,10 +1676,11 @@ function answer(v){
   const o=$('dOpts');o.innerHTML='';const n=document.createElement('button');n.className='btn gold';n.textContent='下一题 →';n.onclick=newSpot;o.appendChild(n);n.focus({preventScroll:true});
   recordDrill(D.id,D.spot,correct);dStats();
   const pick=(DRILLS[D.id].opts(D.spot).find(o=>o.v===v)||{}).l||String(v);
-  $('dAIRow').hidden=false;$('dAIBtn').hidden=false;
+  const dCtx=`练习：${DRILLS[D.id].name}（${$('dKind').textContent}）\n题目：${$('dQ').textContent}\n题目信息：${$('dVisual').innerText.replace(/\n+/g,'；')}\n我的选择：${pick}\n系统判断与讲解：${$('dVerdict').innerText.replace(/\n+/g,' ')}`;
+  $('dAIRow').hidden=false;$('dAIBtn').hidden=false;$('dLeftBtn').hidden=false;
   $('dAIBtn').onclick=()=>{$('dAIBtn').hidden=true;
-    const ctx=`练习：${DRILLS[D.id].name}（${$('dKind').textContent}）\n题目：${$('dQ').textContent}\n题目信息：${$('dVisual').innerText.replace(/\n+/g,'；')}\n学生的选择：${pick}\n系统判断与讲解：${$('dVerdict').innerText.replace(/\n+/g,' ')}\n\n请讲解这道题：为什么这样判断，背后的概念是什么。`;
-    aiThread($('dAI'),track==='cash'?COACH_SYS_CASH:COACH_SYS,ctx)};
+    aiThread($('dAI'),track==='cash'?COACH_SYS_CASH:COACH_SYS,`${dCtx}\n\n请讲解这道题：为什么这样判断，背后的概念是什么。`,{title:`练习复盘 · ${DRILLS[D.id].name}`})};
+  $('dLeftBtn').onclick=()=>askCaigeLeft({title:`练习复盘 · ${DRILLS[D.id].name}`,contextText:dCtx});
 }
 
 /* ================= tabs ================= */
@@ -2457,6 +2506,7 @@ function recordSim(acc,hands){
 
 /* ---------- AI ---------- */
 const AI_PRESETS={
+  antigravity:{n:'财哥（Antigravity 本地 · 免 Key）',base:'antigravity://local',model:'flash'},
   deepseek:{n:'DeepSeek',base:'https://api.deepseek.com',model:'deepseek-chat'},
   qwen:{n:'通义千问',base:'https://dashscope.aliyuncs.com/compatible-mode/v1',model:'qwen-plus'},
   kimi:{n:'Kimi（月之暗面）',base:'https://api.moonshot.cn/v1',model:'moonshot-v1-8k'},
@@ -2466,19 +2516,33 @@ const AI_PRESETS={
   ollama:{n:'本地 Ollama',base:'http://localhost:11434/v1',model:'qwen2.5:7b'},
   custom:{n:'自定义（OpenAI 兼容）',base:'',model:''}
 };
-const AI={cfg:Object.assign({preset:'deepseek',base:AI_PRESETS.deepseek.base,model:AI_PRESETS.deepseek.model,key:'',via:'direct',coach:true,opp:false,review:true},ls.get('ai',{})),proxy:false,blocked:false};
+const savedAI=ls.get('ai',null);
+const defaultAI={preset:'antigravity',base:AI_PRESETS.antigravity.base,model:AI_PRESETS.antigravity.model,key:'',via:'proxy',coach:true,opp:false,review:true};
+// Auto-upgrade untouched legacy default (no key entered) to local Caige channel
+const initAICfg=(savedAI&&(savedAI.key||savedAI.preset==='antigravity'||savedAI.preset==='ollama'))?Object.assign({},defaultAI,savedAI):defaultAI;
+const AI={cfg:initAICfg,proxy:inSidecar(),agReady:inSidecar(),blocked:false};
+const isAgPreset=c=>!!c&&(c.preset==='antigravity'||/^antigravity:\/\//.test(c.base||''));
 const isLocalBase=b=>/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//.test((b||'')+'/');
-function aiUsable(){const c=AI.cfg;return !AI.blocked&&!!c.base&&!!c.model&&(!!c.key||isLocalBase(c.base))}
-async function aiChat(messages,{max=700,timeout=40000}={}){
+function aiUsable(){
   const c=AI.cfg;
-  if(AI.blocked)throw new Error('Claude 页面里无法连接外部 AI 接口，请使用 GitHub 或本地版本');
-  if(!c.base||!c.model)throw new Error('请先在“AI 设置”里填写接口地址和模型');
-  if(!c.key&&!isLocalBase(c.base))throw new Error('请先在“AI 设置”里填写 API Key');
-  const body={model:c.model,messages,max_tokens:max,temperature:.6,stream:false};
+  if(AI.blocked)return false;
+  if(isAgPreset(c))return inSidecar()||AI.proxy;
+  return !!c.base&&!!c.model&&(!!c.key||isLocalBase(c.base));
+}
+async function aiChat(messages,{max=700,timeout=60000}={}){
+  const c=AI.cfg,useAg=isAgPreset(c);
+  if(AI.blocked)throw new Error('当前环境无法连接外部 AI 接口，请使用本地或右侧栏版本');
+  if(!useAg){
+    if(!c.base||!c.model)throw new Error('请先在“AI 教练设置”里填写接口地址和模型');
+    if(!c.key&&!isLocalBase(c.base))throw new Error('请先在“AI 教练设置”里填写 API Key');
+  }else if(!inSidecar()&&!AI.proxy){
+    throw new Error('本地服务未启动：请在项目目录运行 node server.mjs 打开 http://127.0.0.1:8787 ，或直接在 Antigravity 右侧栏打开训练营插件');
+  }
+  const body={model:useAg?(c.model||'flash'):c.model,messages,max_tokens:max,temperature:.6,stream:false};
   const ctl=new AbortController(),t=setTimeout(()=>ctl.abort(),timeout);
   try{
-    const r=c.via==='proxy'
-      ?await fetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base:c.base,key:c.key,body}),signal:ctl.signal})
+    const r=(useAg||c.via==='proxy'||inSidecar())
+      ?await apiFetch('/api/chat',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({base:useAg?'antigravity://local':c.base,key:useAg?'':c.key,body}),signal:ctl.signal})
       :await fetch(c.base.replace(/\/+$/,'')+'/chat/completions',{method:'POST',headers:Object.assign({'Content-Type':'application/json'},c.key?{Authorization:'Bearer '+c.key}:{}),body:JSON.stringify(body),signal:ctl.signal});
     const txt=await r.text();let j;
     try{j=JSON.parse(txt)}catch(e){throw new Error(`接口返回了无法解析的内容（HTTP ${r.status}）`)}
@@ -2488,24 +2552,51 @@ async function aiChat(messages,{max=700,timeout=40000}={}){
     return String(out).trim();
   }catch(e){
     if(e.name==='AbortError')throw new Error('请求超时');
-    if(e instanceof TypeError)throw new Error(c.via==='proxy'?'连不上本地服务，请确认 node server.mjs 正在运行':'请求被浏览器拦截，通常是跨域限制。请用 node server.mjs 启动本地服务，并把“请求方式”改成“本地服务”。');
+    if(e instanceof TypeError)throw new Error((useAg||c.via==='proxy')?'连不上本地服务，请确认 node server.mjs 正在运行，或在 Antigravity 右侧栏打开':'请求被浏览器拦截，通常是跨域限制。请用 node server.mjs 启动本地服务，并把“请求方式”改成“本地服务”。');
     throw e;
   }finally{clearTimeout(t)}
 }
-const COACH_SYS='你是一名德州扑克锦标赛（MTT）教练，学生是初学者。根据给出的牌局信息和系统的规则判断，讲清楚学生这一步好在哪里或错在哪里、更好的打法是什么、背后是哪个概念（位置、大盲数、底池赔率、弃牌率、ICM 等）。引用具体数字。用简体中文，语气友好直接，不超过 220 字，不要用 Markdown 标题和表格。';
-const COACH_SYS_CASH='你是一名德州扑克现金局教练（6 人桌、100 BB），学生是初学者。根据给出的牌局信息和系统的规则判断，讲清楚学生这一步好在哪里或错在哪里、更好的打法是什么、背后是哪个概念（位置、开池范围、3bet、大盲防守、底池赔率、隐含赔率、SPR、防守频率、对手类型等）。引用具体数字。用简体中文，语气友好直接，不超过 220 字，不要用 Markdown 标题和表格。';
+async function askCaigeLeft({title,contextText,question}={}){
+  if(!inSidecar()&&!AI.proxy){
+    toast('请先运行 node server.mjs 打开网页，或在 Antigravity 右侧栏中使用');
+    return;
+  }
+  toast('正在把牌局发给左侧财哥…');
+  try{
+    const r=await apiFetch('/api/ask-caige',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({title:title||'MTT 训练营 · 牌局深聊',contextText,question,model:AI.cfg.model==='flash_lite'?'flash':(AI.cfg.model||'pro')})
+    });
+    const j=await r.json();
+    if(!r.ok)throw new Error((j&&j.error&&(j.error.message||j.error))||`HTTP ${r.status}`);
+    if(window.sidecar&&window.sidecar.ui&&typeof window.sidecar.ui.toggleConversation==='function'&&j.conversationId){
+      window.sidecar.ui.toggleConversation(j.conversationId);
+      toast('已在左侧打开与财哥的复盘对话');
+    }else{
+      toast(`已在 Antigravity 左侧发起复盘：「${j.title||'MTT 牌局深聊'}」，切回客户端即可查看`);
+    }
+  }catch(e){
+    toast('发送给财哥失败：'+(e.message||e));
+  }
+}
+const COACH_SYS='你是财哥，杰哥的实战型德州扑克锦标赛（MTT）教练。根据给出的牌局信息和系统的规则判断，讲清楚杰哥这一步好在哪里或错在哪里、更好的打法是什么、背后是哪个核心概念（位置、大盲数、底池赔率、弃牌率、ICM 等）。引用具体数字。用简体中文，语气亲切干练、直击本质，不超过 220 字，不要用 Markdown 标题和表格。';
+const COACH_SYS_CASH='你是财哥，杰哥的实战型德州扑克现金局教练（6 人桌、100 BB）。根据给出的牌局信息和系统的规则判断，讲清楚杰哥这一步好在哪里或错在哪里、更好的打法是什么、背后是哪个核心概念（位置、开池范围、3bet、大盲防守、底池赔率、隐含赔率、SPR、防守频率、对手类型等）。引用具体数字。用简体中文，语气亲切干练、直击本质，不超过 220 字，不要用 Markdown 标题和表格。';
 const coachSys=()=>G&&G.mode==='cash'?COACH_SYS_CASH:COACH_SYS;
-const FOLLOW_SYS='\n学生之后可能会追问。回答追问时紧扣这手牌和上面的局面，直接回答问题，不超过 200 字。';
-const AI_SUG=['为什么不是别的选择？','如果对手是松凶玩家呢？','换一个位置会怎样？','用更简单的话再讲一遍'];
-function aiNotReady(el){el.hidden=false;el.className='aiout err';el.textContent=AI.blocked?'Claude 页面里无法连接外部 AI 接口，请使用 GitHub 或本地版本。':'请先在页面下方的“AI 设置”里填写接口地址、模型和 API Key。'}
+const FOLLOW_SYS='\n杰哥之后可能会追问。回答追问时紧扣这手牌和上面的局面，直接回答问题，不超过 200 字。';
+const AI_SUG=['为什么不是别的选择？','如果对手是松凶玩家呢？','换一个位置会怎样？','用更直白的话再拆解一遍'];
+function aiNotReady(el){
+  el.hidden=false;el.className='aiout err';
+  el.textContent=AI.blocked?'当前页面无法连接外部 AI 接口。':isAgPreset(AI.cfg)?'本地财哥通道未连上：请在项目目录运行 node server.mjs 打开 http://127.0.0.1:8787 ，或直接在 Antigravity 右侧栏打开训练营面板。':'请先在页面下方的“AI 教练设置”里填写接口地址、模型和 API Key（或切换为财哥本地免 Key 通道）。';
+}
 // one AI conversation in el: the first reply, then the student's follow-up questions
-function aiThread(el,sys,first,{wait='AI 教练思考中…',fail='AI 讲解失败',max=600,timeout=40000}={}){
+function aiThread(el,sys,first,{wait='财哥思考中…',fail='财哥讲解失败',max=600,timeout=60000,title='MTT 牌局深聊'}={}){
   if(!el)return;
   if(!aiUsable())return aiNotReady(el);
   const msgs=[{role:'system',content:sys+FOLLOW_SYS},{role:'user',content:first}];
   el.hidden=false;el.className='aithread';
-  el.innerHTML='<div class="aimsgs" style="display:grid;gap:8px"></div><div class="aisug" hidden></div><div class="aiask" hidden><input type="text" placeholder="还有不明白的？在这里追问，比如：为什么不跟注？" aria-label="追问 AI"><button class="btn gold sm">追问</button></div>';
-  const box=el.querySelector('.aimsgs'),sug=el.querySelector('.aisug'),ask=el.querySelector('.aiask'),inp=ask.querySelector('input'),btn=ask.querySelector('button');
+  el.innerHTML='<div class="aimsgs" style="display:grid;gap:8px"></div><div class="aisug" hidden></div><div class="aiask" hidden><input type="text" placeholder="还有疑问？在这里直接追问财哥…" aria-label="追问财哥"><button class="btn gold sm" data-role="ask">追问</button><button class="btn ghost sm" data-role="left" title="把这手牌和刚才的对话转到左侧聊天窗口继续深聊">转左侧深聊 ↗</button></div>';
+  const box=el.querySelector('.aimsgs'),sug=el.querySelector('.aisug'),ask=el.querySelector('.aiask'),inp=ask.querySelector('input'),btn=ask.querySelector('[data-role="ask"]'),lbtn=ask.querySelector('[data-role="left"]');
   let busy=false;
   const add=(t,cls)=>{const d=document.createElement('div');d.className='aimsg'+(cls?' '+cls:'');d.textContent=t;box.appendChild(d);return d};
   const run=async(firstTime)=>{
@@ -2519,20 +2610,26 @@ function aiThread(el,sys,first,{wait='AI 教练思考中…',fail='AI 讲解失�
   };
   const go=q=>{q=(q||'').trim();if(!q||busy)return;inp.value='';add(q,'me');msgs.push({role:'user',content:q});run(false)};
   btn.onclick=()=>go(inp.value);
+  lbtn.onclick=()=>{
+    const hist=msgs.slice(1).map(m=>(m.role==='assistant'?'【财哥刚才的简评】\n':'【牌局 / 问题】\n')+m.content).join('\n\n');
+    askCaigeLeft({title,contextText:hist,question:(inp.value||'').trim()||'请结合上面的讨论帮我做更深入的实战拆解。'});
+  };
   inp.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();go(inp.value)}};
   AI_SUG.forEach(q=>{const b=document.createElement('button');b.textContent=q;b.onclick=()=>go(q);sug.appendChild(b)});
   run(true);
 }
+function recContextText(rec){
+  return `${rec.ctx}\n\n我的选择：${ACT_CN[rec.type]}\n系统判断：${rec.res==='ok'?'正确':rec.res==='mid'?'可以接受':'错误'}；推荐：${ACT_CN[rec.coach.rec]}\n系统给出的理由：${rec.coach.why}`;
+}
 async function aiExplain(rec,el){
   if(!el)return;
-  const msg=`${rec.ctx}\n\n学生的选择：${ACT_CN[rec.type]}\n系统判断：${rec.res==='ok'?'正确':rec.res==='mid'?'可以接受':'错误'}；推荐：${ACT_CN[rec.coach.rec]}\n系统给出的理由：${rec.coach.why}\n\n请讲解这一步。`;
-  aiThread(el,coachSys(),msg);
+  aiThread(el,coachSys(),`${recContextText(rec)}\n\n请讲解这一步。`,{title:`第 ${rec.hand||1} 手 · ${STREET_CN[rec.street]||''}复盘`});
 }
 async function aiOpponent(p){
   const st=STYLES[p.style]||STYLES.reg,toCall=Math.max(0,H.curBet-p.bet),max=p.bet+p.stack,minTo=Math.min(max,H.curBet+H.minRaise);
   const legal=[toCall>0?'fold（弃牌）':null,toCall===0?'check（过牌）':`call（跟注 ${toCall} 筹码）`,max>H.curBet?`raise（加注到总额 ${minTo} 到 ${max} 筹码之间，amount 填总额）`:null,'allin（全下）'].filter(Boolean);
   const sys=`你在一场德州扑克${G.mode==='cash'?'现金局（6 人桌）':'锦标赛'}里扮演一名风格为「${st.n}」的玩家：${st.desc}。根据局面按这个风格做一个决定。只输出一个 JSON 对象，不要输出任何其他文字，格式：{"action":"fold|check|call|raise|allin","amount":数字}。只有 raise 需要 amount，表示这条街你下注的总额（筹码数）。`;
-  const out=await aiChat([{role:'system',content:sys},{role:'user',content:spotText(p)+`\n\n你可以选择：\n${legal.join('\n')}`}],{max:120,timeout:15000});
+  const out=await aiChat([{role:'system',content:sys},{role:'user',content:spotText(p)+`\n\n你可以选择：\n${legal.join('\n')}`}],{max:120,timeout:30000});
   const m=out.match(/\{[\s\S]*?\}/);if(!m)throw new Error('没有返回 JSON');
   const j=JSON.parse(m[0]),a=String(j.action||'').toLowerCase();
   if(a==='fold')return toCall>0?{type:'fold'}:{type:'check'};
@@ -2542,11 +2639,14 @@ async function aiOpponent(p){
   if(a==='raise'||a==='bet'){const to=Math.round(+j.amount||minTo);return to>=max?{type:'allin'}:{type:'raise',to:Math.max(minTo,to)}}
   throw new Error('动作无法识别');
 }
-async function aiReview(el){
+function buildReviewSummary(){
   const d=G.decisions,mis=d.filter(x=>x.res==='no');
   const byCat={};d.forEach(x=>{const c=x.coach.cat;byCat[c]=byCat[c]||{n:0,bad:0};byCat[c].n++;if(x.res==='no')byCat[c].bad++});
-  const msg=`场景：${G.S.n}（${G.S.desc}）\n结果：${resultText()}\n${G.mode==='cash'?`入池率 VPIP ${Math.round(G.cs.vpip/Math.max(1,G.cs.hands)*100)}%，翻牌前加注率 PFR ${Math.round(G.cs.pfr/Math.max(1,G.cs.hands)*100)}%\n`:''}共 ${d.length} 次决策，错误 ${mis.length} 次。\n分类统计：${Object.entries(byCat).map(([k,v])=>`${k} ${v.n} 次，错 ${v.bad} 次`).join('；')}\n\n错误明细：\n${mis.slice(0,12).map((x,i)=>`${i+1}. 第 ${x.hand} 手${STREET_CN[x.street]}，手牌 ${x.cards.map(cardTxt).join(' ')}${x.board.length?'，公共牌 '+x.board.map(cardTxt).join(' '):''}：选择${ACT_CN[x.type]}，推荐${ACT_CN[x.coach.rec]}。理由：${x.coach.why}`).join('\n')||'（没有明显错误）'}\n\n请做一次赛后复盘：指出最主要的 2 到 3 个问题和它们的共同原因，给出下一步练习建议${G.mode==='cash'?'（可以建议现金局课程里的练习：6 人桌开池、隔离平跟、面对开池、大盲防守、面对 3bet、翻牌牌面、隐含赔率、SPR、MDF、河牌价值与诈唬）':'（可以建议课程里的练习：推弃、开池、反推、翻牌牌面、ICM 跟注、底池赔率）'}。不超过 350 字。`;
-  aiThread(el,coachSys().replace('不超过 220 字','不超过 350 字'),msg,{wait:'AI 正在复盘这场比赛…',fail:'AI 复盘失败',max:900,timeout:60000});
+  return `场景：${G.S.n}（${G.S.desc}）\n结果：${resultText()}\n${G.mode==='cash'?`入池率 VPIP ${Math.round(G.cs.vpip/Math.max(1,G.cs.hands)*100)}%，翻牌前加注率 PFR ${Math.round(G.cs.pfr/Math.max(1,G.cs.hands)*100)}%\n`:''}共 ${d.length} 次决策，错误 ${mis.length} 次。\n分类统计：${Object.entries(byCat).map(([k,v])=>`${k} ${v.n} 次，错 ${v.bad} 次`).join('；')}\n\n错误明细：\n${mis.slice(0,12).map((x,i)=>`${i+1}. 第 ${x.hand} 手${STREET_CN[x.street]}，手牌 ${x.cards.map(cardTxt).join(' ')}${x.board.length?'，公共牌 '+x.board.map(cardTxt).join(' '):''}：选择${ACT_CN[x.type]}，推荐${ACT_CN[x.coach.rec]}。理由：${x.coach.why}`).join('\n')||'（没有明显错误）'}`;
+}
+async function aiReview(el){
+  const msg=`${buildReviewSummary()}\n\n请做一次赛后复盘：指出最主要的 2 到 3 个问题和它们的共同原因，给出下一步练习建议${G.mode==='cash'?'（可以建议现金局课程里的练习：6 人桌开池、隔离平跟、面对开池、大盲防守、面对 3bet、翻牌牌面、隐含赔率、SPR、MDF、河牌价值与诈唬）':'（可以建议课程里的练习：推弃、开池、反推、翻牌牌面、ICM 跟注、底池赔率）'}。不超过 350 字。`;
+  aiThread(el,coachSys().replace('不超过 220 字','不超过 350 字'),msg,{wait:'财哥正在复盘这场比赛…',fail:'财哥复盘失败',max:900,timeout:65000,title:`赛后复盘 · ${G.S.n}`});
 }
 
 /* ---------- UI ---------- */
@@ -2650,15 +2750,18 @@ function renderActions(){
   if(rng){rng.oninput=upd;upd();A.querySelectorAll('[data-to]').forEach(b=>b.onclick=()=>{rng.value=b.dataset.to;upd()})}
   A.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{const a=b.dataset.a;heroAct(a==='raise'?{type:'raise',to:+rng.value}:{type:a})});
   $('hintBtn').onclick=()=>{G.coachNow=G.coachNow||coach(p);G.hint=true;const c=G.coachNow;
-    $('coachBox').innerHTML=`<span class="tag" style="font:700 13px var(--f-mono);color:var(--brass)">提示</span><p style="margin-top:6px">推荐：<b>${ACT_CN[c.rec]}</b></p><p class="note" style="margin-top:6px"></p><div class="row" style="margin-top:10px"><button class="btn ghost sm" id="hintAIBtn">问 AI（可以追问）</button></div><div id="hintAI" hidden></div>`;$('coachBox').querySelector('p.note').textContent=c.why;
-    $('hintAIBtn').onclick=()=>{$('hintAIBtn').hidden=true;aiThread($('hintAI'),coachSys(),`${spotText(p)}\n\n学生还没有行动，先看了提示。\n系统推荐：${ACT_CN[c.rec]}\n系统给出的理由：${c.why}\n\n请解释为什么推荐这样打，以及其他选择的问题在哪里。`)}};
+    const hCtx=`${spotText(p)}\n\n我还没有行动，先看了提示。\n系统推荐：${ACT_CN[c.rec]}\n系统给出的理由：${c.why}`;
+    $('coachBox').innerHTML=`<span class="tag" style="font:700 13px var(--f-mono);color:var(--brass)">提示</span><p style="margin-top:6px">推荐：<b>${ACT_CN[c.rec]}</b></p><p class="note" style="margin-top:6px"></p><div class="row" style="margin-top:10px"><button class="btn ghost sm" id="hintAIBtn">问财哥（可追问）</button><button class="btn ghost sm" id="hintLeftBtn">发到左边深聊 ↗</button></div><div id="hintAI" hidden></div>`;$('coachBox').querySelector('p.note').textContent=c.why;
+    $('hintAIBtn').onclick=()=>{$('hintAIBtn').hidden=true;aiThread($('hintAI'),coachSys(),`${hCtx}\n\n请解释为什么推荐这样打，以及其他选择的问题在哪里。`,{title:`行动前提示 · 第 ${G.played+1} 手`})};
+    $('hintLeftBtn').onclick=()=>askCaigeLeft({title:`行动前提示 · 第 ${G.played+1} 手`,contextText:hCtx})};
 }
 function showCoach(rec){
   const c=rec.coach,box=$('coachBox');
   box.innerHTML=`<div class="verdict ${rec.res}"><span class="tag">${rec.res==='ok'?'正确':rec.res==='mid'?'可以接受':'这一步有问题'}</span><p style="margin-top:6px">你：<b>${ACT_CN[rec.type]}</b> · 推荐：<b>${ACT_CN[c.rec]}</b> <span class="note">（${c.cat}）</span></p><p class="note why" style="margin-top:6px"></p></div>
-    <div class="row" style="margin-top:10px"><button class="btn ghost sm" id="aiBtn">AI 详细讲解</button></div><div id="coachAI" hidden></div>`;
+    <div class="row" style="margin-top:10px"><button class="btn ghost sm" id="aiBtn">财哥详细讲解</button><button class="btn ghost sm" id="coachLeftBtn">发到左边深聊 ↗</button></div><div id="coachAI" hidden></div>`;
   box.querySelector('.why').textContent=c.why;
   $('aiBtn').onclick=()=>aiExplain(rec,$('coachAI'));
+  $('coachLeftBtn').onclick=()=>askCaigeLeft({title:`第 ${rec.hand||1} 手 · ${STREET_CN[rec.street]||''}复盘`,contextText:recContextText(rec)});
 }
 function resultText(){
   const r=G.result||{type:'stop'};
@@ -2679,41 +2782,60 @@ function showSimEnd(){
     <div class="stats"><div class="stat"><div class="l">决策次数</div><div class="v">${d.length}</div></div><div class="stat"><div class="l">正确率</div><div class="v">${d.length?acc+'%':'—'}</div></div><div class="stat"><div class="l">错误</div><div class="v">${mis.length}</div></div><div class="stat"><div class="l">打了几手</div><div class="v">${G.played}</div></div></div>${G.mode==='cash'?cashEndHTML():''}
     <div style="margin-top:14px">${Object.entries(byCat).map(([k,v])=>`<div class="kv"><span>${k}</span><b>${v.n} 次 · 错 ${v.bad} 次</b></div>`).join('')}</div>
     <h3 style="margin:18px 0 8px">错误回顾</h3><div id="misList" style="display:grid;gap:10px"></div>
-    <div class="row" style="margin-top:16px"><button class="btn gold sm" id="aiRev">AI 赛后复盘</button><button class="btn ghost sm" id="simAgain">再来一场同样的</button><button class="btn ghost sm" id="simBack">换一个场景</button></div><div id="aiRevOut" hidden></div>`;
+    <div class="row" style="margin-top:16px"><button class="btn gold sm" id="aiRev">财哥赛后复盘</button><button class="btn ghost sm" id="aiRevLeft">发到左边深聊整场 ↗</button><button class="btn ghost sm" id="simAgain">再来一场同样的</button><button class="btn ghost sm" id="simBack">换一个场景</button></div><div id="aiRevOut" hidden></div>`;
   const ml=$('misList');
   if(!mis.length)ml.innerHTML='<p class="note">这一场没有明显错误，做得好。</p>';
   mis.forEach((x,i)=>{const el=document.createElement('div');el.className='task';
-    el.innerHTML=`<div class="top"><span><b>第 ${x.hand} 手 · ${STREET_CN[x.street]}</b> · <span class="mono">${x.cards.map(cardTxt).join(' ')}${x.board.length?' | '+x.board.map(cardTxt).join(' '):''}</span></span><button class="btn ghost sm">AI 讲解</button></div><p>你选择了<b>${ACT_CN[x.type]}</b>，推荐<b>${ACT_CN[x.coach.rec]}</b>。</p><p class="note"></p><div hidden></div>`;
+    el.innerHTML=`<div class="top"><span><b>第 ${x.hand} 手 · ${STREET_CN[x.street]}</b> · <span class="mono">${x.cards.map(cardTxt).join(' ')}${x.board.length?' | '+x.board.map(cardTxt).join(' '):''}</span></span><span class="row" style="gap:6px"><button class="btn ghost sm" data-act="explain">财哥讲解</button><button class="btn ghost sm" data-act="left">发左侧 ↗</button></span></div><p>你选择了<b>${ACT_CN[x.type]}</b>，推荐<b>${ACT_CN[x.coach.rec]}</b>。</p><p class="note"></p><div hidden></div>`;
     el.querySelector('p.note').textContent=x.coach.why;const out=el.querySelector('div[hidden]');
-    el.querySelector('button').onclick=()=>aiExplain(x,out);
+    el.querySelector('[data-act="explain"]').onclick=()=>aiExplain(x,out);
+    el.querySelector('[data-act="left"]').onclick=()=>askCaigeLeft({title:`第 ${x.hand} 手 · ${STREET_CN[x.street]}错题复盘`,contextText:recContextText(x)});
     ml.appendChild(el)});
   $('aiRev').onclick=()=>aiReview($('aiRevOut'));
+  $('aiRevLeft').onclick=()=>askCaigeLeft({title:`整场复盘 · ${G.S.n}`,contextText:buildReviewSummary()});
   const key=G.key,cfg=G.cfg;$('simAgain').onclick=()=>startSim(key,cfg);
   $('simBack').onclick=()=>{$('simEnd').hidden=true;$('simPick').hidden=false;renderScnPick()};
   if(AI.cfg.review&&aiUsable()&&d.length>=3)aiReview($('aiRevOut'));
 }
 function renderAISettings(){
-  const c=AI.cfg;
+  const c=AI.cfg,useAg=isAgPreset(c);
   $('aiPreset').innerHTML=Object.entries(AI_PRESETS).map(([k,v])=>`<option value="${k}">${v.n}</option>`).join('');
-  $('aiPreset').value=c.preset;$('aiBase').value=c.base;$('aiModel').value=c.model;$('aiKey').value=c.key;$('aiVia').value=c.via;
+  $('aiPreset').value=AI_PRESETS[c.preset]?c.preset:'custom';
+  $('aiBase').value=c.base;$('aiModel').value=c.model;$('aiKey').value=c.key;$('aiVia').value=c.via;
   $('aiCoach').checked=c.coach;$('aiOpp').checked=c.opp;$('aiReview').checked=c.review;
-  $('aiModel').placeholder=c.preset==='doubao'?'填写方舟控制台里的接入点 ID':'模型名称';
-  $('aiVia').querySelector('[value="proxy"]').textContent=AI.proxy?'本地服务（已检测到）':'本地服务（需要运行 node server.mjs）';
-  $('aiNote').textContent=AI.blocked?'你正在 Claude 页面里使用训练营，这里无法连接外部 AI 接口。规则教练照常可用；要用 AI 功能，请打开 GitHub 或本地版本。':'API Key 只保存在这台电脑的浏览器里，只会发送到你填写的接口地址（或本机的 server.mjs）。不要在公用电脑上保存。';
+  $('aiBaseWrap').hidden=useAg;$('aiKeyWrap').hidden=useAg;$('aiViaWrap').hidden=useAg;$('aiClear').hidden=useAg;
+  $('aiModelLbl').textContent=useAg?'模型档位（flash 推荐 / pro 深度 / flash_lite 极速）':'模型';
+  $('aiModel').placeholder=useAg?'flash':c.preset==='doubao'?'填写方舟控制台里的接入点 ID':'模型名称';
+  $('aiVia').querySelector('[value="proxy"]').textContent=(AI.proxy||inSidecar())?'本地服务（已连接）':'本地服务（需要运行 node server.mjs）';
+  if(useAg){
+    $('aiNote').className='note '+(inSidecar()||AI.agReady?'ok-text':'');
+    $('aiNote').textContent=inSidecar()
+      ?'当前运行在 Antigravity 右侧栏原生插件中，已直连财哥 AI 能力（免 Key）。'
+      :AI.proxy
+        ?(AI.agReady?'已连接本机 Antigravity（财哥）通道，无需填写 API Key，可直接使用。':'本地服务已启动，正在等待 Antigravity 宿主凭证（可在 Antigravity 内启动服务或打开右侧栏插件）。')
+        :'要使用财哥本地通道，请在项目目录运行 node server.mjs 打开 http://127.0.0.1:8787 ，或直接在 Antigravity 右侧栏打开训练营插件。';
+  }else{
+    $('aiNote').className='note';
+    $('aiNote').textContent=AI.blocked?'当前环境无法连接外部 AI 接口。':'API Key 只保存在这台电脑本地，只会发送到你填写的接口地址（或本机的 server.mjs）。';
+  }
 }
 function saveAI(){ls.set('ai',AI.cfg)}
 function initAISettings(){
   ['aiBase','aiModel','aiKey'].forEach(id=>$(id).addEventListener('input',e=>{AI.cfg[{aiBase:'base',aiModel:'model',aiKey:'key'}[id]]=e.target.value.trim();saveAI()}));
-  $('aiPreset').onchange=e=>{const v=AI_PRESETS[e.target.value];AI.cfg.preset=e.target.value;if(e.target.value!=='custom'){AI.cfg.base=v.base;AI.cfg.model=v.model}saveAI();renderAISettings()};
+  $('aiPreset').onchange=e=>{const v=AI_PRESETS[e.target.value];AI.cfg.preset=e.target.value;if(e.target.value!=='custom'){AI.cfg.base=v.base;AI.cfg.model=v.model;if(e.target.value==='antigravity')AI.cfg.via='proxy'}saveAI();renderAISettings()};
   $('aiVia').onchange=e=>{AI.cfg.via=e.target.value;saveAI()};
   [['aiCoach','coach'],['aiOpp','opp'],['aiReview','review']].forEach(([id,k])=>$(id).onchange=e=>{AI.cfg[k]=e.target.checked;saveAI()});
   $('aiClear').onclick=()=>{AI.cfg.key='';saveAI();renderAISettings();$('aiStatus').textContent='已清除 API Key。'};
-  $('aiTest').onclick=async()=>{const s=$('aiStatus');s.className='note';s.textContent='正在连接…';
-    try{const t=await aiChat([{role:'user',content:'只回复“连接成功”四个字。'}],{max:20,timeout:20000});s.className='note ok-text';s.textContent='连接成功，模型回复：'+t.slice(0,40)}
+  $('aiTest').onclick=async()=>{const s=$('aiStatus');s.className='note';s.textContent='正在连接财哥…';
+    try{const t=await aiChat([{role:'user',content:'只回复“连接成功”四个字。'}],{max:20,timeout:35000});s.className='note ok-text';s.textContent='连接成功，回复：'+t.slice(0,40)}
     catch(e){s.className='note err-text';s.textContent='连接失败：'+e.message}};
   renderAISettings();
   if(window.claude&&typeof window.claude.use==='function'){AI.blocked=true;renderAISettings()}
-  if(/^https?:$/.test(location.protocol))fetch('/api/health').then(r=>r.ok?r.json():null).then(j=>{if(j&&j.mtt){AI.proxy=true;if(!ls.get('ai',null))AI.cfg.via='proxy';renderAISettings()}}).catch(()=>{});
+  if(inSidecar()||/^https?:$/.test(location.protocol)){
+    apiFetch('/api/health').then(r=>r.ok?r.json():null).then(j=>{
+      if(j&&j.mtt){AI.proxy=true;AI.agReady=!!j.antigravity;if(!ls.get('ai',null))AI.cfg.via='proxy';renderAISettings()}
+    }).catch(()=>{});
+  }
 }
 
 /* ================= boot ================= */

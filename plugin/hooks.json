@@ -1,0 +1,11 @@
+{
+  "mtt-runtime-sync": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "sh ./scripts/sync-runtime.sh",
+        "timeout": 5
+      }
+    ]
+  }
+}
