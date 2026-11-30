@@ -15,19 +15,20 @@ img{max-width:100%}
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@600;900&family=Noto+Sans+SC:wght@400;500;700&family=DM+Mono:wght@400;500&display=swap" media="print" onload="this.media='all'">
 <style>
 /* Layout: one felt table surface; a brass tab rail switches between the 8-week course and the drills it sends you to. Deliberately single dark look (casino felt). */
-:root{
-  --felt:#0d3b2e; --felt-deep:#072519; --felt-line:#1d5643;
-  --ivory:#f4ecd8; --ink:#e8e2cf; --muted:#9db7a8;
-  --brass:#d6a64a; --brass-deep:#a67b2a;
-  --red:#d2462f; --good:#5fc98a; --warn:#e7b649; --bad:#e2604a;
-  --card-red:#c0301d; --card-black:#1c1c1c;
-  --f-display:"Noto Serif SC","Songti SC",serif;
-  --f-body:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif;
-  --f-mono:"DM Mono",ui-monospace,Menlo,monospace;
-  color-scheme:dark;
+:root,body{
+  --felt:#0d3b2e!important; --felt-deep:#072519!important; --felt-line:#1d5643!important;
+  --ivory:#f4ecd8!important; --ink:#e8e2cf!important; --muted:#9db7a8!important;
+  --brass:#d6a64a!important; --brass-deep:#a67b2a!important;
+  --red:#d2462f!important; --good:#5fc98a!important; --warn:#e7b649!important; --bad:#e2604a!important;
+  --card-red:#c0301d!important; --card-black:#1c1c1c!important;
+  --f-display:"Noto Serif SC","Songti SC",serif!important;
+  --f-body:"Noto Sans SC","PingFang SC","Microsoft YaHei",system-ui,sans-serif!important;
+  --f-mono:"DM Mono",ui-monospace,Menlo,monospace!important;
+  color-scheme:dark!important;
 }
 *{box-sizing:border-box}
-body{background:radial-gradient(ellipse at 50% -10%,#14523f 0%,var(--felt) 45%,var(--felt-deep) 100%) fixed;background-color:var(--felt-deep);color:var(--ink);font-family:var(--f-body);font-size:15px;line-height:1.65;min-height:100%}
+html{background-color:var(--felt-deep)!important}
+body{background:radial-gradient(ellipse at 50% -10%,#14523f 0%,var(--felt) 45%,var(--felt-deep) 100%) fixed!important;background-color:var(--felt-deep)!important;color:var(--ink)!important;font-family:var(--f-body)!important;font-size:15px;line-height:1.65;min-height:100%}
 .wrap{max-width:1080px;margin:0 auto;padding-block:28px 64px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 h1,h2,h3{font-family:var(--f-display);text-wrap:balance;margin:0;font-weight:900}
 h1{font-size:clamp(30px,6vw,50px);letter-spacing:.02em;line-height:1.15}
