@@ -110,7 +110,15 @@ const server = http.createServer(async (req, res) => {
   if (!/^[\w.-]+$/.test(name) || name.startsWith('.') || name === 'ag-bridge.mjs' || name === 'server.mjs') {
     return send(res, 404, 'Not found', 'text/plain; charset=utf-8');
   }
-  try { send(res, 200, await readFile(join(ROOT, name)), TYPES[extname(name)] || 'application/octet-stream'); }
+  try {
+    let content = await readFile(join(ROOT, name));
+    if (name === 'index.html') {
+      const html = content.toString('utf8');
+      const webBoot = `<script>window.__MTT_SURFACE__='web';</script>`;
+      content = html.includes('</head>') ? html.replace('</head>', `${webBoot}\n</head>`) : webBoot + html;
+    }
+    send(res, 200, content, TYPES[extname(name)] || 'application/octet-stream');
+  }
   catch { send(res, 404, 'Not found', 'text/plain; charset=utf-8'); }
 });
 
