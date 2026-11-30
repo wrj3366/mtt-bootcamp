@@ -10,8 +10,10 @@ import {
   openCaigeConversation,
   patchSharedStore,
   probeAntigravity,
+  readLiveSpot,
   readSharedStore,
   syncRuntimeFromEnv,
+  writeLiveSpot,
 } from './ag-bridge.mjs';
 
 syncRuntimeFromEnv();
@@ -101,6 +103,17 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, store: patchSharedStore(data?.patch || data) });
     } catch {
       return send(res, 400, { error: { message: '存档数据格式错误' } });
+    }
+  }
+  if (req.method === 'GET' && path === '/api/spot') {
+    return send(res, 200, { spot: readLiveSpot() });
+  }
+  if (req.method === 'POST' && path === '/api/spot') {
+    try {
+      const data = JSON.parse(await readBody(req));
+      return send(res, 200, { ok: true, spot: writeLiveSpot(data) });
+    } catch {
+      return send(res, 400, { error: { message: '牌局快照格式错误' } });
     }
   }
   if (req.method === 'POST' && path === '/api/chat') return proxyChat(req, res);

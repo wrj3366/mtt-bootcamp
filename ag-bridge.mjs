@@ -3,11 +3,14 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const APP_DATA_DIR = resolveAppDataDir();
 const DATA_DIR = join(APP_DATA_DIR, 'mtt-bootcamp');
 const RUNTIME_FILE = join(DATA_DIR, 'runtime.json');
 const STORE_FILE = join(DATA_DIR, 'store.json');
+const REPO_DIR = dirname(fileURLToPath(import.meta.url));
+const LIVE_SPOT_FILE = join(REPO_DIR, '.mtt-live-spot.json');
 const VALID_TIERS = new Set(['flash_lite', 'flash', 'pro']);
 
 function resolveAppDataDir() {
@@ -277,5 +280,35 @@ export function patchSharedStore(patch) {
   } catch {
     // ignore
   }
+  if (patch.liveSpot && typeof patch.liveSpot === 'object') {
+    writeLiveSpot(patch.liveSpot);
+  }
   return cur;
+}
+
+export function readLiveSpot() {
+  try {
+    if (existsSync(LIVE_SPOT_FILE)) {
+      const j = JSON.parse(readFileSync(LIVE_SPOT_FILE, 'utf8'));
+      if (j && typeof j === 'object') return j;
+    }
+  } catch {
+    // ignore
+  }
+  return {};
+}
+
+export function writeLiveSpot(spot) {
+  if (!spot || typeof spot !== 'object' || Array.isArray(spot) || Object.keys(spot).length === 0) {
+    return readLiveSpot();
+  }
+  const out = { ...spot, updatedAt: Date.now() };
+  try {
+    const tmp = `${LIVE_SPOT_FILE}.${process.pid}.${Date.now()}.tmp`;
+    writeFileSync(tmp, JSON.stringify(out, null, 2), { encoding: 'utf8', mode: 0o644 });
+    renameSync(tmp, LIVE_SPOT_FILE);
+  } catch {
+    // ignore
+  }
+  return out;
 }

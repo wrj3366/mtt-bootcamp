@@ -326,7 +326,7 @@ footer{margin-top:36px;color:var(--muted);font-size:12.5px;border-top:1px solid 
         <div class="row"><button class="btn gold sm" id="aiTest">测试连接</button><button class="btn ghost sm" id="aiClear">清除 API Key</button></div>
         <p class="note" id="aiStatus"></p>
         <p class="note" id="aiNote"></p>
-        <p class="note" id="aiHelp">选「财哥（Antigravity 本地 · 免 Key）」时，直接调用你本机 Antigravity 的 AI 能力，无需任何 API Key；网页版（<code>node server.mjs</code>）与右侧栏插件自动共享学习进度与牌局存档。</p>
+        <p class="note" id="aiHelp">打牌和练习时系统会自动把当前牌局同步到本机，你可以直接在当前聊天窗口问财哥（不会新开会话）；也可以点「复制局面问财哥」一键复制当前牌局。选「财哥（Antigravity 本地 · 免 Key）」时免 Key 直连本机财哥，网页版（<code>node server.mjs</code>）与右侧栏插件自动共享学习进度与牌局存档。</p>
       </div>
     </div>
   </details>
@@ -351,7 +351,7 @@ footer{margin-top:36px;color:var(--muted);font-size:12.5px;border-top:1px solid 
     </div>
     <div class="table" style="display:grid;gap:14px;align-content:start">
       <div id="dVerdict" class="verdict"></div>
-      <div id="dAIRow" class="row" hidden><button class="btn ghost sm" id="dAIBtn">问财哥（可追问）</button><button class="btn ghost sm" id="dLeftBtn">发到左边深聊 ↗</button></div>
+      <div id="dAIRow" class="row" hidden><button class="btn ghost sm" id="dAIBtn">问财哥（可追问）</button><button class="btn ghost sm" id="dLeftBtn">复制局面问财哥</button></div>
       <div id="dAI" hidden></div>
       <div id="dGridWrap" hidden>
         <div class="row" style="justify-content:space-between;margin-bottom:6px"><h3 id="dGridTitle">推荐范围</h3><span class="note mono" id="dGridLbl"></span></div>
@@ -523,6 +523,28 @@ function flushDiskStore(){
   const patch=diskPatch;diskPatch={};diskTimer=null;
   if(!diskReady||!Object.keys(patch).length)return;
   apiFetch('/api/store',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({patch})}).catch(()=>{});
+}
+let liveSpotSeq=0;
+function syncLiveSpot(spot){
+  if(!spot||!(inSidecar()||AI.proxy||/^https?:$/.test(location.protocol)))return;
+  apiFetch('/api/spot',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(Object.assign({seq:++liveSpotSeq},spot))}).catch(()=>{});
+}
+async function copySpotText(text){
+  try{
+    if(navigator.clipboard&&typeof navigator.clipboard.writeText==='function'){
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  }catch(e){}
+  try{
+    const ta=document.createElement('textarea');
+    ta.value=text;ta.setAttribute('readonly','');
+    ta.style.cssText='position:fixed;left:-9999px;top:-9999px;opacity:0';
+    document.body.appendChild(ta);ta.select();
+    const ok=document.execCommand('copy');
+    ta.remove();
+    return !!ok;
+  }catch(e){return false}
 }
 const ls={
   get(k,d){
@@ -1687,6 +1709,9 @@ function newSpot(){
   X.opts(D.spot).forEach(op=>{const b=document.createElement('button');b.className='btn '+(op.c||'fold');b.textContent=op.l;b.onclick=()=>answer(op.v);o.appendChild(b)});
   $('dVerdict').className='verdict';$('dVerdict').innerHTML=`<span class="tag">提示</span><p style="margin-top:6px">${X.help}</p>`;
   $('dGridWrap').hidden=true;$('dAIRow').hidden=true;$('dAI').hidden=true;$('dAI').innerHTML='';dStats();
+  if(curTab==='drill'){
+    syncLiveSpot({kind:'drill',mode:track,title:`练习 · ${X.name}`,handNo:null,street:X.kind,spotText:`练习：${X.name}（${X.kind}）\n题目：${X.q(D.spot)}\n题目信息：${v.innerText.replace(/\n+/g,'；')}`,heroAction:null,recommended:null,verdict:null,coachWhy:null});
+  }
 }
 function answer(v){
   if(D.done)return;D.done=true;
@@ -1699,6 +1724,7 @@ function answer(v){
   recordDrill(D.id,D.spot,correct);dStats();
   const pick=(DRILLS[D.id].opts(D.spot).find(o=>o.v===v)||{}).l||String(v);
   const dCtx=`练习：${DRILLS[D.id].name}（${$('dKind').textContent}）\n题目：${$('dQ').textContent}\n题目信息：${$('dVisual').innerText.replace(/\n+/g,'；')}\n我的选择：${pick}\n系统判断与讲解：${$('dVerdict').innerText.replace(/\n+/g,' ')}`;
+  syncLiveSpot({kind:'drill_answered',mode:track,title:`练习复盘 · ${DRILLS[D.id].name}`,handNo:null,street:$('dKind').textContent,spotText:dCtx,heroAction:pick,recommended:null,verdict:r.res==='ok'?'正确':r.res==='mid'?'可以接受':'错误',coachWhy:$('dVerdict').innerText.replace(/\n+/g,' ')});
   $('dAIRow').hidden=false;$('dAIBtn').hidden=false;$('dLeftBtn').hidden=false;
   $('dAIBtn').onclick=()=>{$('dAIBtn').hidden=true;
     aiThread($('dAI'),track==='cash'?COACH_SYS_CASH:COACH_SYS,`${dCtx}\n\n请讲解这道题：为什么这样判断，背后的概念是什么。`,{title:`练习复盘 · ${DRILLS[D.id].name}`})};
@@ -2384,8 +2410,21 @@ function coachCall(p,toCall,cat){
 }
 
 /* ---------- hero ---------- */
+function recentSimDecisions(){
+  return (G&&G.decisions?G.decisions.slice(-8):[]).map(x=>({
+    hand:x.hand,
+    street:STREET_CN[x.street],
+    cards:x.cards.map(cardTxt).join(' '),
+    board:x.board.map(cardTxt).join(' '),
+    action:ACT_CN[x.type],
+    rec:ACT_CN[x.coach.rec],
+    res:x.res==='ok'?'正确':x.res==='mid'?'可以接受':'错误',
+    why:x.coach.why,
+  }));
+}
 function heroTurn(p){
   if(G.stopReq)return Promise.resolve({type:'fold'});
+  syncLiveSpot({kind:'sim_turn',mode:G.mode,title:`第 ${H.no} 手 · ${STREET_CN[H.street]}（${G.S.n}）`,handNo:H.no,street:STREET_CN[H.street],spotText:spotText(p),heroAction:null,recommended:null,verdict:null,coachWhy:null,recentDecisions:recentSimDecisions()});
   return new Promise(res=>{G.heroRes=res;G.coachNow=null;G.hint=false;renderActions()});
 }
 function heroAct(d){
@@ -2397,6 +2436,7 @@ function heroAct(d){
   if(t==='allin'&&!c.ok.allin&&c.ok.call&&H.curBet-p.bet>=p.stack)res=c.ok.call;
   const rec={type:t,res,coach:c,hand:H.no,street:H.street,cards:p.cards.slice(),board:H.board.slice(),ctx:spotText(p),hint:G.hint};
   G.decisions.push(rec);
+  syncLiveSpot({kind:'sim_decision',mode:G.mode,title:`第 ${rec.hand} 手 · ${STREET_CN[rec.street]}（${G.S.n}）`,handNo:rec.hand,street:STREET_CN[rec.street],spotText:rec.ctx,heroAction:ACT_CN[rec.type],recommended:ACT_CN[rec.coach.rec],verdict:rec.res==='ok'?'正确':rec.res==='mid'?'可以接受':'错误',coachWhy:rec.coach.why,recentDecisions:recentSimDecisions()});
   showCoach(rec);
   const r=G.heroRes;G.heroRes=null;renderActions();r(d);
   if(res==='no'&&AI.cfg.coach&&aiUsable())aiExplain(rec,$('coachAI'));
@@ -2615,29 +2655,13 @@ async function aiChat(messages,{max=700,timeout=60000}={}){
   }finally{clearTimeout(t)}
 }
 async function askCaigeLeft({title,contextText,question}={}){
-  if(!inSidecar()&&!AI.proxy)await ensureLocalBridge();
-  if(!inSidecar()&&!AI.proxy){
-    toast('请先运行 node server.mjs 打开网页，或在 Antigravity 右侧栏中使用');
-    return;
-  }
-  toast('正在把牌局发给左侧财哥…');
-  try{
-    const r=await apiFetch('/api/ask-caige',{
-      method:'POST',
-      headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({title:title||'MTT 训练营 · 牌局深聊',contextText,question,model:AI.cfg.model==='flash_lite'?'flash':(AI.cfg.model||'pro')})
-    });
-    const j=await r.json();
-    if(!r.ok)throw new Error((j&&j.error&&(j.error.message||j.error))||`HTTP ${r.status}`);
-    if(window.sidecar&&window.sidecar.ui&&typeof window.sidecar.ui.toggleConversation==='function'&&j.conversationId){
-      window.sidecar.ui.toggleConversation(j.conversationId);
-      toast('已在左侧打开与财哥的复盘对话');
-    }else{
-      toast(`已在 Antigravity 左侧发起复盘：「${j.title||'MTT 牌局深聊'}」，切回客户端即可查看`);
-    }
-  }catch(e){
-    toast('发送给财哥失败：'+(e.message||e));
-  }
+  const t=title||'MTT 训练营 · 牌局复盘';
+  const ctx=String(contextText||'').trim();
+  const q=String(question||'').trim();
+  syncLiveSpot({kind:'manual_share',mode:(G&&G.mode)||'drill',title:t,spotText:ctx,question:q||null});
+  const payload=[`【${t}】`,ctx,q?`问题：${q}`:'请帮我结合位置、筹码深度（BB）、底池赔率 / 范围或 ICM 拆解这手牌。'].filter(Boolean).join('\n\n');
+  const copied=await copySpotText(payload);
+  toast(copied?'已同步牌局并复制到剪贴板，直接在当前聊天框问财哥（或直接粘贴）即可':'已同步牌局到本机，直接在当前聊天框问财哥即可');
 }
 const COACH_SYS='你是财哥，杰哥的实战型德州扑克锦标赛（MTT）教练。根据给出的牌局信息和系统的规则判断，讲清楚杰哥这一步好在哪里或错在哪里、更好的打法是什么、背后是哪个核心概念（位置、大盲数、底池赔率、弃牌率、ICM 等）。引用具体数字。用简体中文，语气亲切干练、直击本质，不超过 220 字，不要用 Markdown 标题和表格。';
 const COACH_SYS_CASH='你是财哥，杰哥的实战型德州扑克现金局教练（6 人桌、100 BB）。根据给出的牌局信息和系统的规则判断，讲清楚杰哥这一步好在哪里或错在哪里、更好的打法是什么、背后是哪个核心概念（位置、开池范围、3bet、大盲防守、底池赔率、隐含赔率、SPR、防守频率、对手类型等）。引用具体数字。用简体中文，语气亲切干练、直击本质，不超过 220 字，不要用 Markdown 标题和表格。';
@@ -2655,7 +2679,7 @@ async function aiThread(el,sys,first,{wait='财哥思考中…',fail='财哥讲�
   if(!aiUsable())return aiNotReady(el);
   const msgs=[{role:'system',content:sys+FOLLOW_SYS},{role:'user',content:first}];
   el.hidden=false;el.className='aithread';
-  el.innerHTML='<div class="aimsgs" style="display:grid;gap:8px"></div><div class="aisug" hidden></div><div class="aiask" hidden><input type="text" placeholder="还有疑问？在这里直接追问财哥…" aria-label="追问财哥"><button class="btn gold sm" data-role="ask">追问</button><button class="btn ghost sm" data-role="left" title="把这手牌和刚才的对话转到左侧聊天窗口继续深聊">转左侧深聊 ↗</button></div>';
+  el.innerHTML='<div class="aimsgs" style="display:grid;gap:8px"></div><div class="aisug" hidden></div><div class="aiask" hidden><input type="text" placeholder="还有疑问？在这里直接追问财哥…" aria-label="追问财哥"><button class="btn gold sm" data-role="ask">追问</button><button class="btn ghost sm" data-role="left" title="同步并复制这手牌和刚才的对话，直接在当前聊天框问财哥">复制对话问财哥</button></div>';
   const box=el.querySelector('.aimsgs'),sug=el.querySelector('.aisug'),ask=el.querySelector('.aiask'),inp=ask.querySelector('input'),btn=ask.querySelector('[data-role="ask"]'),lbtn=ask.querySelector('[data-role="left"]');
   let busy=false;
   const add=(t,cls)=>{const d=document.createElement('div');d.className='aimsg'+(cls?' '+cls:'');d.textContent=t;box.appendChild(d);return d};
@@ -2811,14 +2835,15 @@ function renderActions(){
   A.querySelectorAll('[data-a]').forEach(b=>b.onclick=()=>{const a=b.dataset.a;heroAct(a==='raise'?{type:'raise',to:+rng.value}:{type:a})});
   $('hintBtn').onclick=()=>{G.coachNow=G.coachNow||coach(p);G.hint=true;const c=G.coachNow;
     const hCtx=`${spotText(p)}\n\n我还没有行动，先看了提示。\n系统推荐：${ACT_CN[c.rec]}\n系统给出的理由：${c.why}`;
-    $('coachBox').innerHTML=`<span class="tag" style="font:700 13px var(--f-mono);color:var(--brass)">提示</span><p style="margin-top:6px">推荐：<b>${ACT_CN[c.rec]}</b></p><p class="note" style="margin-top:6px"></p><div class="row" style="margin-top:10px"><button class="btn ghost sm" id="hintAIBtn">问财哥（可追问）</button><button class="btn ghost sm" id="hintLeftBtn">发到左边深聊 ↗</button></div><div id="hintAI" hidden></div>`;$('coachBox').querySelector('p.note').textContent=c.why;
+    syncLiveSpot({kind:'sim_hint',mode:G.mode,title:`行动前提示 · 第 ${H.no} 手（${G.S.n}）`,handNo:H.no,street:STREET_CN[H.street],spotText:spotText(p),heroAction:null,recommended:ACT_CN[c.rec],verdict:null,coachWhy:c.why,recentDecisions:recentSimDecisions()});
+    $('coachBox').innerHTML=`<span class="tag" style="font:700 13px var(--f-mono);color:var(--brass)">提示</span><p style="margin-top:6px">推荐：<b>${ACT_CN[c.rec]}</b></p><p class="note" style="margin-top:6px"></p><div class="row" style="margin-top:10px"><button class="btn ghost sm" id="hintAIBtn">问财哥（可追问）</button><button class="btn ghost sm" id="hintLeftBtn">复制局面问财哥</button></div><div id="hintAI" hidden></div>`;$('coachBox').querySelector('p.note').textContent=c.why;
     $('hintAIBtn').onclick=()=>{$('hintAIBtn').hidden=true;aiThread($('hintAI'),coachSys(),`${hCtx}\n\n请解释为什么推荐这样打，以及其他选择的问题在哪里。`,{title:`行动前提示 · 第 ${G.played+1} 手`})};
     $('hintLeftBtn').onclick=()=>askCaigeLeft({title:`行动前提示 · 第 ${G.played+1} 手`,contextText:hCtx})};
 }
 function showCoach(rec){
   const c=rec.coach,box=$('coachBox');
   box.innerHTML=`<div class="verdict ${rec.res}"><span class="tag">${rec.res==='ok'?'正确':rec.res==='mid'?'可以接受':'这一步有问题'}</span><p style="margin-top:6px">你：<b>${ACT_CN[rec.type]}</b> · 推荐：<b>${ACT_CN[c.rec]}</b> <span class="note">（${c.cat}）</span></p><p class="note why" style="margin-top:6px"></p></div>
-    <div class="row" style="margin-top:10px"><button class="btn ghost sm" id="aiBtn">财哥详细讲解</button><button class="btn ghost sm" id="coachLeftBtn">发到左边深聊 ↗</button></div><div id="coachAI" hidden></div>`;
+    <div class="row" style="margin-top:10px"><button class="btn ghost sm" id="aiBtn">财哥详细讲解</button><button class="btn ghost sm" id="coachLeftBtn">复制局面问财哥</button></div><div id="coachAI" hidden></div>`;
   box.querySelector('.why').textContent=c.why;
   $('aiBtn').onclick=()=>aiExplain(rec,$('coachAI'));
   $('coachLeftBtn').onclick=()=>askCaigeLeft({title:`第 ${rec.hand||1} 手 · ${STREET_CN[rec.street]||''}复盘`,contextText:recContextText(rec)});
@@ -2836,17 +2861,18 @@ function showSimEnd(){
   const d=G.decisions,good=d.filter(x=>x.res!=='no').length,acc=d.length?Math.round(good/d.length*100):0,mis=d.filter(x=>x.res==='no');
   P.sim=(P.sim||[]).concat([{key:G.key,name:G.S.n,date:new Date().toLocaleDateString('zh-CN'),res:resultText(),acc,dec:d.length}]).slice(-20);save();
   if(G.mode==='cash'&&d.length>=5)recordSim(acc/100,G.played);
+  syncLiveSpot({kind:'sim_end',mode:G.mode,title:`赛后复盘 · ${G.S.n}`,handNo:G.played,street:'赛后总结',spotText:buildReviewSummary(),heroAction:null,recommended:null,verdict:resultText(),coachWhy:null,recentDecisions:recentSimDecisions()});
   $('simPlay').hidden=true;const E=$('simEnd');E.hidden=false;
   const byCat={};d.forEach(x=>{const c=x.coach.cat;byCat[c]=byCat[c]||{n:0,bad:0};byCat[c].n++;if(x.res==='no')byCat[c].bad++});
   E.innerHTML=`<div class="eyebrow">${G.S.n} · 训练总结</div><h2 style="margin:6px 0 12px">${resultText()}</h2>
     <div class="stats"><div class="stat"><div class="l">决策次数</div><div class="v">${d.length}</div></div><div class="stat"><div class="l">正确率</div><div class="v">${d.length?acc+'%':'—'}</div></div><div class="stat"><div class="l">错误</div><div class="v">${mis.length}</div></div><div class="stat"><div class="l">打了几手</div><div class="v">${G.played}</div></div></div>${G.mode==='cash'?cashEndHTML():''}
     <div style="margin-top:14px">${Object.entries(byCat).map(([k,v])=>`<div class="kv"><span>${k}</span><b>${v.n} 次 · 错 ${v.bad} 次</b></div>`).join('')}</div>
     <h3 style="margin:18px 0 8px">错误回顾</h3><div id="misList" style="display:grid;gap:10px"></div>
-    <div class="row" style="margin-top:16px"><button class="btn gold sm" id="aiRev">财哥赛后复盘</button><button class="btn ghost sm" id="aiRevLeft">发到左边深聊整场 ↗</button><button class="btn ghost sm" id="simAgain">再来一场同样的</button><button class="btn ghost sm" id="simBack">换一个场景</button></div><div id="aiRevOut" hidden></div>`;
+    <div class="row" style="margin-top:16px"><button class="btn gold sm" id="aiRev">财哥赛后复盘</button><button class="btn ghost sm" id="aiRevLeft">复制整场复盘</button><button class="btn ghost sm" id="simAgain">再来一场同样的</button><button class="btn ghost sm" id="simBack">换一个场景</button></div><div id="aiRevOut" hidden></div>`;
   const ml=$('misList');
   if(!mis.length)ml.innerHTML='<p class="note">这一场没有明显错误，做得好。</p>';
   mis.forEach((x,i)=>{const el=document.createElement('div');el.className='task';
-    el.innerHTML=`<div class="top"><span><b>第 ${x.hand} 手 · ${STREET_CN[x.street]}</b> · <span class="mono">${x.cards.map(cardTxt).join(' ')}${x.board.length?' | '+x.board.map(cardTxt).join(' '):''}</span></span><span class="row" style="gap:6px"><button class="btn ghost sm" data-act="explain">财哥讲解</button><button class="btn ghost sm" data-act="left">发左侧 ↗</button></span></div><p>你选择了<b>${ACT_CN[x.type]}</b>，推荐<b>${ACT_CN[x.coach.rec]}</b>。</p><p class="note"></p><div hidden></div>`;
+    el.innerHTML=`<div class="top"><span><b>第 ${x.hand} 手 · ${STREET_CN[x.street]}</b> · <span class="mono">${x.cards.map(cardTxt).join(' ')}${x.board.length?' | '+x.board.map(cardTxt).join(' '):''}</span></span><span class="row" style="gap:6px"><button class="btn ghost sm" data-act="explain">财哥讲解</button><button class="btn ghost sm" data-act="left">复制错题</button></span></div><p>你选择了<b>${ACT_CN[x.type]}</b>，推荐<b>${ACT_CN[x.coach.rec]}</b>。</p><p class="note"></p><div hidden></div>`;
     el.querySelector('p.note').textContent=x.coach.why;const out=el.querySelector('div[hidden]');
     el.querySelector('[data-act="explain"]').onclick=()=>aiExplain(x,out);
     el.querySelector('[data-act="left"]').onclick=()=>askCaigeLeft({title:`第 ${x.hand} 手 · ${STREET_CN[x.street]}错题复盘`,contextText:recContextText(x)});
