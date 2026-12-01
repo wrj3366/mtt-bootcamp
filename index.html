@@ -2006,6 +2006,47 @@ function boardInfo(b){
   if(new Set(b.slice(0,3).map(c=>c.s)).size===1){sc-=1;reasons.push('单色牌面，同花听牌多')}
   return {sc,reasons};
 }
+function hasStraightRanks(rs){
+  const s=new Set(rs);if(s.has(14))s.add(1);
+  for(let a=1;a<=10;a++)if(s.has(a)&&s.has(a+1)&&s.has(a+2)&&s.has(a+3)&&s.has(a+4))return true;
+  return false;
+}
+function straightOutsCount(cards,bd){
+  if(!bd||bd.length<3||bd.length>4)return 0;
+  const allR=cards.concat(bd).map(c=>c.r),bdR=bd.map(c=>c.r);
+  if(hasStraightRanks(allR))return 0;
+  let cnt=0;
+  for(let r=2;r<=14;r++)if(!allR.includes(r)&&hasStraightRanks([...allR,r])&&!hasStraightRanks([...bdR,r]))cnt++;
+  return cnt;
+}
+function flushDrawOn(cards,bd){
+  if(!bd||bd.length<3||bd.length>4)return false;
+  const all=cards.concat(bd);
+  for(let s=0;s<4;s++)if(all.filter(c=>c.s===s).length>=5)return false;
+  for(let s=0;s<4;s++)if(cards.filter(c=>c.s===s).length>=1&&all.filter(c=>c.s===s).length===4)return true;
+  return false;
+}
+function handDraws(cards,board){
+  const res={fd:false,oesd:false,gs:false,missedFd:false,missedSd:false,scare:false};
+  if(!cards||cards.length<2||!board||board.length<3)return res;
+  if(board.length<=4){
+    res.fd=flushDrawOn(cards,board);
+    const outs=straightOutsCount(cards,board);
+    if(outs>=2)res.oesd=true;else if(outs===1)res.gs=true;
+  }else{
+    const all=cards.concat(board);
+    const madeFlush=[0,1,2,3].some(s=>all.filter(c=>c.s===s).length>=5);
+    if(!madeFlush)res.missedFd=flushDrawOn(cards,board.slice(0,4));
+    if(!hasStraightRanks(all.map(c=>c.r))&&straightOutsCount(cards,board.slice(0,4))>=2)res.missedSd=true;
+  }
+  if(board.length>=4){
+    const last=board[board.length-1];
+    const suitNow=board.filter(c=>c.s===last.s).length;
+    const suitPrev=board.slice(0,-1).filter(c=>c.s===last.s).length;
+    res.scare=last.r>=13||(suitNow===3&&suitPrev===2);
+  }
+  return res;
+}
 
 /* ================= MTT simulator ================= */
 const STYLES={
@@ -2068,7 +2109,7 @@ function phase(){
   return avg>40?'early':'mid';
 }
 const PHASE_CN={early:'早期',mid:'中期',bubble:'泡沫期',itm:'钱圈内',ft:'决赛桌',cash:'现金局'};
-function newPlayer(name,style,stack,isHero){return {name,style,stack,isHero:!!isHero,cards:null,folded:true,allin:false,bet:0,total:0,acted:false,pos:'',start:stack,pf:'',seat:-1}}
+function newPlayer(name,style,stack,isHero){return {name,style,stack,isHero:!!isHero,cards:null,folded:true,allin:false,bet:0,total:0,acted:false,pos:'',start:stack,pf:'',bStreets:0,seat:-1}}
 function seatPlayer(i,p){p.seat=i;G.seats[i]=p}
 function nextName(){if(G.ni>=G.names.length){G.names=shuffle(BOT_NAMES);G.ni=0}return G.names[G.ni++]}
 
@@ -2167,7 +2208,7 @@ function waitNext(){
 async function playHand(){
   const occ=[];for(let k=1;k<=G.N;k++){const i=(G.btn+k)%G.N;if(G.seats[i])occ.push(i)}
   const cashG=G.mode==='cash',[sb,bb,anteVal]=cashG?[CASH_BB/2,CASH_BB,0]:lvAt(G.lvl),n=occ.length,ante=cashG?0:(anteVal!=null?anteVal:bb);
-  tablePlayers().forEach(p=>{p.folded=false;p.allin=false;p.bet=0;p.total=0;p.acted=false;p.start=p.stack;p.pf='';p.pos='';p.shown=false});
+  tablePlayers().forEach(p=>{p.folded=false;p.allin=false;p.bet=0;p.total=0;p.acted=false;p.start=p.stack;p.pf='';p.pos='';p.shown=false;p.bStreets=0});
   let sbS,bbS;
   if(n===2){sbS=G.btn;bbS=occ[0];G.seats[sbS].pos='SB';G.seats[bbS].pos='BB'}
   else{sbS=occ[0];bbS=occ[1];G.seats[sbS].pos='SB';G.seats[bbS].pos='BB';G.seats[G.btn].pos='BTN';
@@ -2252,7 +2293,7 @@ function applyAction(p,d){
     if(to<=H.curBet){commit(p,toCall);txt=`跟注 ${fBB(p.bet)}${p.allin?'（全下）':''}`}
     else{
       const inc=to-H.curBet;commit(p,to-p.bet);if(inc>=H.minRaise)H.minRaise=inc;
-      H.curBet=to;H.raises++;H.lastAgg=p;if(H.street===0){H.pfRaises++;H.pfr=p;p.pf='raise'}
+      H.curBet=to;H.raises++;H.lastAgg=p;if(H.street===0){H.pfRaises++;H.pfr=p;p.pf='raise'}else p.bStreets=(p.bStreets||0)+1;
       tablePlayers().forEach(q=>{if(q!==p)q.acted=false});
       txt=p.allin?`全下 ${fBB(p.bet)}`:(toCall===0&&H.street>0?`下注 ${fBB(p.bet)}`:`加注到 ${fBB(p.bet)}`);
     }
@@ -2358,17 +2399,22 @@ function preflopKind(p){
   if((H.lastAgg&&H.lastAgg.allin)||toCall>=.4*p.stack)return 'shove';
   return H.pfRaises>=2?'3bet':'raise';
 }
+const LIGHT_3B=new Set(['A5s','A4s','A3s','A2s','K9s','K8s','Q9s','J9s','T9s','98s','87s','76s','AJo','KQo']);
 function botRule(p){
   const st=STYLES[p.style]||STYLES.reg,toCall=H.curBet-p.bet,eff=effBB(p),key=keyOf(p.cards[0],p.cards[1]),pct=PCT[key],pctO=PCT_OPEN[key],R=Math.random();
   const raiseTo=x=>({type:'raise',to:Math.round(x)});
   if(H.street===0){
     const kind=preflopKind(p);
     if(G.mode==='cash'&&kind!=='shove')return botCashPre(p,st,key,R);
+    const stealSpot=(phase()!=='early'||G.lvl>=2)&&['CO','BTN','SB'].includes(p.pos);
+    const stealMul=!stealSpot?1:p.style==='lag'?1.25:p.style==='reg'?1.12:1;
+    const sPush=(p.style==='lag'&&['BTN','SB'].includes(p.pos))?1.15:1;
+    const callers=tablePlayers().filter(q=>q!==p&&q!==H.lastAgg&&q.pf==='call'&&!q.folded).length;
     if(G.S&&G.S.tch&&kind!=='shove'){
       const wild=p.style==='lag'||p.style==='station';
       if(kind==='open'){
         if(toCall===0)return R<st.aggr*.3&&pctO<=30?raiseTo(H.bb*(G.lvl<=1?5:3)):{type:'check'};
-        if(eff<=15)return pct<=pushPct(PUSH[p.pos]?p.pos:'SB',eff)*st.range?{type:'allin'}:{type:'fold'};
+        if(eff<=15)return pct<=pushPct(PUSH[p.pos]?p.pos:'SB',eff)*st.range*sPush?{type:'allin'}:{type:'fold'};
         if(G.lvl<=1){
           const op=(OPEN[p.pos]||40)*st.range*(wild?1.25:1);
           if(pctO<=op){
@@ -2379,19 +2425,21 @@ function botRule(p){
           return {type:'fold'};
         }
         if(G.lvl===2){
-          const op=(OPEN[p.pos]||40)*st.range*(wild?1.1:1);
+          const op=(OPEN[p.pos]||40)*st.range*(wild?1.1:1)*stealMul;
           if(pctO<=op)return raiseTo(H.bb*(wild?(R<0.5?ri(6,10):ri(3,4)):(p.pos==='SB'?3.5:3)));
           return {type:'fold'};
         }
         if(G.lvl<=5){
-          if(pctO<=(OPEN[p.pos]||40)*st.range){
+          const op=Math.min(p.style==='lag'&&['BTN','SB'].includes(p.pos)?72:100,(OPEN[p.pos]||40)*st.range*stealMul);
+          if(pctO<=op){
             if(wild&&R<0.3)return raiseTo(H.bb*ri(6,10));
             return raiseTo(H.bb*(wild?2.5:p.pos==='SB'?3:2.3));
           }
           return {type:'fold'};
         }
         const bMul=(phase()==='bubble'&&(p.style==='tight'||p.style==='reg'))?0.75:1;
-        if(pctO<=(OPEN[p.pos]||40)*st.range*bMul)return raiseTo(H.bb*(p.pos==='SB'?3:eff>40?2.5:2.2));
+        const op=Math.min(p.style==='lag'&&['BTN','SB'].includes(p.pos)?72:100,(OPEN[p.pos]||40)*st.range*stealMul*bMul);
+        if(pctO<=op)return raiseTo(H.bb*(p.pos==='SB'?3:eff>40?2.5:2.2));
         return {type:'fold'};
       }
       if(kind==='raise'){
@@ -2414,8 +2462,9 @@ function botRule(p){
     }
     if(kind==='open'){
       if(toCall===0)return R<st.aggr*.3&&pctO<=30?raiseTo(H.bb*3):{type:'check'};
-      if(eff<=15)return pct<=pushPct(PUSH[p.pos]?p.pos:'SB',eff)*st.range?{type:'allin'}:{type:'fold'};
-      if(pctO<=(OPEN[p.pos]||40)*st.range)return raiseTo(H.bb*(p.pos==='SB'?3:eff>40?2.5:2.2));
+      if(eff<=15)return pct<=pushPct(PUSH[p.pos]?p.pos:'SB',eff)*st.range*sPush?{type:'allin'}:{type:'fold'};
+      const op=Math.min(p.style==='lag'&&['BTN','SB'].includes(p.pos)?72:100,(OPEN[p.pos]||40)*st.range*stealMul);
+      if(pctO<=op)return raiseTo(H.bb*(p.pos==='SB'?3:eff>40?2.5:2.2));
       return {type:'fold'};
     }
     if(kind==='shove'){
@@ -2424,7 +2473,20 @@ function botRule(p){
     }
     if(kind==='raise'){
       const ap=H.lastAgg?H.lastAgg.pos:'CO';
-      if(eff<=25){if(pct<=reshovePct(RESHOVE[ap]?ap:'CO',eff)*st.range)return {type:'allin'};if(p.pos==='BB'&&eff>15&&pct<=30*st.call&&toCall<=H.bb*1.6)return {type:'call'};return {type:'fold'}}
+      if(eff<=25){
+        const lagMul=(p.style==='lag'&&['CO','BTN','SB'].includes(ap))?1.2:1;
+        if(pct<=reshovePct(RESHOVE[ap]?ap:'CO',eff)*st.range*lagMul)return {type:'allin'};
+        if(p.pos==='BB'&&eff>15&&pct<=30*st.call&&toCall<=H.bb*1.6)return {type:'call'};
+        return {type:'fold'};
+      }
+      if(callers>0&&eff>22&&(p.style==='lag'||p.style==='reg')&&(pct<=9||LIGHT_3B.has(key))&&R<(p.style==='lag'?0.35:0.16)){
+        const sqTo=H.curBet*(3.2+callers*0.8);
+        return sqTo>=p.stack*0.4?{type:'allin'}:raiseTo(sqTo);
+      }
+      if(['CO','BTN','SB'].includes(ap)&&(p.style==='lag'||p.style==='reg')&&(LIGHT_3B.has(key)||(p.style==='lag'&&pct<=18))&&R<(p.style==='lag'?0.35:0.18)){
+        const rTo=H.curBet*(['SB','BB'].includes(p.pos)?3.5:3);
+        return rTo>=p.stack*0.4?{type:'allin'}:raiseTo(rTo);
+      }
       if(pct<=5*st.range)return raiseTo(H.curBet*(p.pos==='SB'||p.pos==='BB'?3.5:3));
       const callR=p.pos==='BB'?35:['BTN','CO'].includes(p.pos)?12:6;
       return pct<=callR*st.call?{type:'call'}:{type:'fold'};
@@ -2433,18 +2495,28 @@ function botRule(p){
     return pct<=7*st.call&&eff>50?{type:'call'}:{type:'fold'};
   }
   const opps=inHand().filter(q=>q!==p),v=H.lastAgg&&H.lastAgg!==p?H.lastAgg:rnd(opps);
-  const pot=potNow(),vr=rangeCombos(oppRangeFor(v));
+  const pot=potNow(),vr=rangeCombos(oppRangeFor(v)),bi=boardInfo(H.board),dr=handDraws(p.cards,H.board);
   let eq=equity(p.cards,H.board,toCall>0&&p.style!=='station'?strongRange(vr,H.board,betKeep(toCall,pot,v&&v.allin)):vr,120);eq=Math.pow(eq,Math.max(1,opps.length*.8));
   const max=p.stack+p.bet,bet=x=>{const to=Math.max(H.bb,Math.round(x));return to>=max*.85?{type:'allin'}:raiseTo(to)};
   if(toCall===0){
-    if(eq>.75)return bet(pot*.6);
-    if(p===H.pfr&&H.street===1&&boardInfo(H.board).sc>0&&R<st.aggr+.2)return bet(pot*.33);
-    if(eq>.6&&R<st.aggr)return bet(pot*.5);
+    if(eq>.72)return bet(pot*(H.street===3?.75:.6));
+    if(H.street===1&&p===H.pfr&&bi.sc>=0&&R<(p.style==='lag'?.8:p.style==='reg'?.68:p.style==='tight'?.45:.25))return bet(pot*.33);
+    if(eq>.58&&R<st.aggr)return bet(pot*.45);
+    if(H.street<3&&(dr.fd||dr.oesd)&&R<(p.style==='lag'?.7:p.style==='reg'?.5:p.style==='tight'?.2:.1))return bet(pot*(p.style==='lag'?.6:p.style==='reg'?.5:.33));
+    if(H.street<3&&dr.gs&&(p===H.pfr||p.style==='lag')&&R<(p.style==='lag'?.45:p.style==='reg'?.25:0))return bet(pot*.45);
+    if(H.street===2&&(p.bStreets||0)>=1&&(dr.scare||dr.fd||dr.oesd)&&R<(p.style==='lag'?.55:p.style==='reg'?.35:.1))return bet(pot*.6);
+    if(H.street>=2&&opps.length===1&&(p.bStreets||0)===0&&H.raises===0&&R<(p.style==='lag'?.38:p.style==='reg'?.22:.05))return bet(pot*.5);
+    if(H.street===3&&eq<.35){
+      if((dr.missedFd||dr.missedSd||((p.bStreets||0)>=1&&dr.scare))&&R<(p.style==='lag'?.42:p.style==='reg'?.24:.05))return bet(pot*.7);
+      if(R<(p.style==='lag'?.18:p.style==='reg'?.08:.03))return bet(pot*.55);
+    }
     if(R<st.aggr*.12)return bet(pot*.5);
     return {type:'check'};
   }
-  const need=toCall/(pot+toCall),adj=eq;
-  if(adj>.8&&R<.5)return bet(H.curBet*3);
+  const need=toCall/(pot+toCall),adj=eq+(H.street<3&&(dr.fd||dr.oesd)?.06:0);
+  if(adj>.8&&R<.55)return bet(H.curBet*2.8);
+  if(H.street<3&&H.raises===1&&(dr.fd||dr.oesd)&&p.stack>toCall*2.5&&R<(p.style==='lag'?.35:p.style==='reg'?.18:0))return bet(H.curBet*(p.style==='lag'?2.8:2.6));
+  if(H.street===3&&H.raises===1&&p.style==='lag'&&(dr.missedFd||dr.missedSd)&&toCall<=pot*.45&&p.stack>toCall*3&&R<.14)return bet(H.curBet*2.8);
   return adj>=need+st.margin?{type:'call'}:{type:'fold'};
 }
 async function botTurn(p){
