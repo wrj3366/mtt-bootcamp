@@ -305,7 +305,7 @@ footer{margin-top:36px;color:var(--muted);font-size:12.5px;border-top:1px solid 
       <div style="display:grid;gap:12px;align-content:start;min-width:0">
         <div class="table" id="coachBox"></div>
         <div class="table" id="simStatus"></div>
-        <div class="table"><div class="note" style="margin-bottom:4px">本手记录</div><div class="log" id="simLog"></div></div>
+        <div class="table"><div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="note">本手记录</span><button class="btn ghost sm" id="copyHandBtn" style="padding:4px 10px;font-size:12px">复制整手问财哥</button></div><div class="log" id="simLog"></div></div>
       </div>
     </div>
   </div>
@@ -2099,6 +2099,7 @@ const prizeText=pl=>G&&G.S&&G.S.tickets?`${money(pl)} 张门票`:`¥${money(pl)}
 function openSimPlay(){
   $('simPick').hidden=true;$('simEnd').hidden=true;$('simPlay').hidden=false;$('simLog').innerHTML='';
   $('coachBox').innerHTML='<div class="note">每次轮到你行动，系统都会判断你的选择，并在这里给出理由。</div>';
+  if($('copyHandBtn'))$('copyHandBtn').onclick=()=>copyFullHand();
 }
 function startSim(key,cfg){
   const S=key==='cash'?cashScn(cfg):key==='tch'?tchScn(cfg):cfg?tourneyScn(cfg):SCN[key],N=S.N||9,bb=S.cash?CASH_BB:lvAt(S.lvl,S)[1];
@@ -2196,6 +2197,8 @@ async function playHand(){
   settle();
   tablePlayers().forEach(p=>{p.bet=0});
   H.actor=null;H.done=true;renderSim();
+  G.lastHandNo=H.no;G.lastHandText=buildFullHandText();
+  syncLiveSpot({kind:'hand_full',mode:G.mode,title:`第 ${H.no} 手 · 整手复盘（${G.S.n}）`,handNo:H.no,street:'本手结束',spotText:G.lastHandText,heroAction:null,recommended:null,verdict:null,coachWhy:null,recentDecisions:recentSimDecisions()});
 }
 function firstAfter(s){for(let k=1;k<=G.N;k++){const i=(s+k)%G.N,p=G.seats[i];if(p&&p.cards&&!p.folded)return i}return s}
 function commit(p,amt){amt=Math.max(0,Math.min(amt,p.stack));p.stack-=amt;p.bet+=amt;p.total+=amt;if(p.stack===0)p.allin=true;return amt}
@@ -2602,6 +2605,41 @@ function spotText(p){
     `本手到目前的行动：\n${H.acts.slice(1).join('\n')||'（还没有人行动）'}`,
     `现在轮到${p===G.seats[SIM_HERO]?'你':p.name}（${p.pos}），底池 ${fBB(potNow())}，需要跟注 ${fBB(Math.max(0,H.curBet-p.bet))}`].join('\n');
 }
+function buildFullHandText(){
+  if(!G||!H)return '';
+  const [sb,bb]=[H.sb,H.bb],ph=phase(),order=[];
+  for(let k=1;k<=G.N;k++){const q=G.seats[(G.btn+k)%G.N];if(q&&q.cards)order.push(q)}
+  const hdr=G.mode==='cash'
+    ?[`现金局：6 人桌，买入 100 BB，盲注固定 ${sb}/${bb}，没有前注`]
+    :[G.S&&G.S.tch
+      ?`比赛：${G.S.n}（不可二次买入），当前级别 L${G.lvl+1}，剩余 ${G.field} 人，前 ${G.paid} 名有门票奖励，当前阶段：${PHASE_CN[ph]}`
+      :`比赛：${G.S.n}，剩余 ${G.field} 人，前 ${G.paid} 名有奖金，当前阶段：${PHASE_CN[ph]}`,
+      `盲注 ${sb}/${bb}，大盲前注 ${H.ante}`];
+  const seats=order.map(q=>`${q.pos} ${q.isHero?'（你）':q.name+(q.style?`（${(STYLES[q.style]||{}).n||''}）`:'')} 开局筹码 ${fBB(q.start)}`);
+  const hero=G.seats[SIM_HERO];
+  const myDecs=G.decisions.filter(x=>x.hand===H.no);
+  const decTxt=myDecs.length
+    ?`本手你的决策记录：\n${myDecs.map((x,i)=>`${i+1}. ${STREET_CN[x.street]}：你选「${ACT_CN[x.type]}」，系统判断：${x.res==='ok'?'正确':x.res==='mid'?'可以接受':'错误'}（推荐：${ACT_CN[x.coach.rec]}）\n   理由：${x.coach.why}`).join('\n')}`
+    :'本手你没有行动决策。';
+  return [
+    ...hdr,
+    `开局桌上（第 ${H.no} 手）：\n${seats.join('\n')}`,
+    `你的手牌：${hero&&hero.cards?hero.cards.map(cardTxt).join(' '):'—'}${H.board.length?`；公共牌：${H.board.map(cardTxt).join(' ')}`:''}`,
+    `完整本手记录：\n${H.acts.join('\n')||'（暂无记录）'}`,
+    decTxt
+  ].join('\n\n');
+}
+function copyFullHand(){
+  const useLast=G&&G.lastHandText&&(!H||!H.acts||H.acts.length<=1);
+  const txt=useLast?G.lastHandText:buildFullHandText();
+  const handNo=useLast?G.lastHandNo:(H&&H.no)||1;
+  if(!txt){toast('当前还没有可复制的牌局记录');return}
+  askCaigeLeft({
+    title:`第 ${handNo} 手 · 整手复盘`,
+    contextText:txt,
+    question:'请帮我复盘这一整手牌：各街操作、下注尺度、范围以及位置/筹码深度有没有需要纠正的地方。'
+  });
+}
 
 /* ---------- cash game table ---------- */
 const CASH_BB=100;
@@ -2993,7 +3031,7 @@ function renderSimStatus(){
 }
 function renderActions(){
   const A=$('actBar');if(!G)return;
-  if(G.nextRes){A.innerHTML='<div class="row" style="justify-content:center"><button class="btn gold" id="simNext">下一手</button></div>';$('simNext').onclick=()=>{const r=G.nextRes;G.nextRes=null;$('simLog').innerHTML='';r()};$('simNext').focus({preventScroll:true});return}
+  if(G.nextRes){A.innerHTML='<div class="row" style="justify-content:center"><button class="btn gold" id="simNext">下一手</button><button class="btn ghost sm" id="simCopyHand">复制整手问财哥</button></div>';$('simNext').onclick=()=>{const r=G.nextRes;G.nextRes=null;$('simLog').innerHTML='';r()};$('simCopyHand').onclick=()=>copyFullHand();$('simNext').focus({preventScroll:true});return}
   if(!G.heroRes){A.innerHTML=`<p class="note" style="text-align:center">${G.stopReq?(G.stopReq==='leave'?'这手牌会自动弃牌，打完后存档…':'正在结束这手牌…'):H&&H.actor?`等待 ${H.actor.pos} ${H.actor.name} 行动…`:'发牌中…'}</p>`;return}
   const p=G.seats[SIM_HERO],toCall=Math.max(0,H.curBet-p.bet),max=p.bet+p.stack,minTo=Math.min(max,H.curBet+H.minRaise),bb=H.bb;
   const ak=`${H.no}-${H.street}-${H.curBet}-${p.bet}`;if(G.actKey===ak&&A.querySelector('[data-a]'))return;G.actKey=ak;
