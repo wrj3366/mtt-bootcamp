@@ -288,6 +288,7 @@ footer{margin-top:36px;color:var(--muted);font-size:12.5px;border-top:1px solid 
 <!-- ============ SIM ============ -->
 <section class="panel" id="p-sim" hidden>
   <div id="simPick" style="display:grid;gap:18px">
+    <div class="table" id="tchCard" style="border-color:var(--brass-deep)"></div>
     <div class="table" id="cashCard"></div>
     <div class="table" id="mttCard"></div>
     <div class="table">
@@ -693,7 +694,7 @@ async function initSync(){
         const j=await r.json(),st=(j&&j.store)||{};
         diskReady=true;
         let changed=false;
-        ['simSave','cashSave','mttCfg','cashCfg','ai','tab'].forEach(k=>{
+        ['simSave','cashSave','mttCfg','cashCfg','tchSave','tchCfg','ai','tab'].forEach(k=>{
           if(st[k]!==undefined&&memStore[k]===undefined){memStore[k]=st[k];try{localStorage.setItem('mtt_'+k,JSON.stringify(st[k]))}catch(e){}changed=true}
         });
         if(st.state&&(st.state.updatedAt||0)>(P.updatedAt||0)){
@@ -2031,7 +2032,23 @@ const SIM_HERO=4,EARLY=['UTG','UTG+1','MP','LJ','HJ','CO'],ACT_CN={fold:'弃牌'
 let G=null,H=null;
 const simOpt={speed:ls.get('simSpeed','normal'),auto:ls.get('simAuto',true),showStyle:ls.get('simStyle',true)};
 function payoutTable(paid){const w=[];for(let i=1;i<=paid;i++)w.push(1/Math.pow(i,.85));const s=w.reduce((a,b)=>a+b,0);return w.map(x=>x/s*100)}
-function lvAt(i){if(i<LV.length)return LV[i];const b=Math.round(LV[LV.length-1][1]*Math.pow(1.25,i-LV.length+1)/1000)*1000;return [b/2,b]}
+const TCH_LV=[[100,100,100],[100,200,200],[200,400,400],[300,600,600],[400,800,800],[500,1000,1000],[1000,2000,2000],[2000,4000,4000],[3000,6000,6000],[5000,20000,20000],[10000,20000,20000],[20000,40000,40000],[20000,40000,40000]];
+const TCH_TICKETS=[18,11,7];
+const TCH_MIX={
+  wild:{n:'10 BB 疯桌',pool:['lag','lag','lag','lag','station','station','station','tight']},
+  mixed:{n:'混合野桌',pool:['lag','lag','lag','station','station','reg','reg','tight']},
+};
+function lvAt(i,S){
+  const src=S||(G&&G.S);
+  if(src&&src.lv){
+    if(i<src.lv.length)return src.lv[i];
+    const last=src.lv[src.lv.length-1],b=Math.round(last[1]*Math.pow(1.25,i-src.lv.length+1)/1000)*1000;
+    return [b/2,b,b];
+  }
+  if(i<LV.length)return [LV[i][0],LV[i][1],LV[i][1]];
+  const b=Math.round(LV[LV.length-1][1]*Math.pow(1.25,i-LV.length+1)/1000)*1000;
+  return [b/2,b,b];
+}
 const bbAmt=()=>G&&G.mode==='cash'?CASH_BB:lvAt(G.lvl)[1];
 const fBB=c=>{const v=c/bbAmt();return (v>=10?v.toFixed(0):v.toFixed(1)).replace(/\.0$/,'')+' BB'};
 const tablePlayers=()=>G.seats.filter(Boolean);
@@ -2039,6 +2056,11 @@ const inHand=()=>tablePlayers().filter(p=>p.cards&&!p.folded);
 const potNow=()=>tablePlayers().reduce((a,p)=>a+p.total,0)+(H?H.dead:0);
 function phase(){
   if(G.mode==='cash')return 'cash';
+  if(G.S&&G.S.tch){
+    if(G.field<=G.paid)return 'itm';
+    if(G.field<=G.paid+1)return 'bubble';
+    return G.lvl<=2?'early':'mid';
+  }
   if(G.field<=9&&G.field===tablePlayers().length)return 'ft';
   if(G.field<=G.paid)return 'itm';
   if(G.field<=G.paid+9)return 'bubble';
@@ -2055,39 +2077,62 @@ function tourneyScn(c){
   return {n:`${c.field} 人锦标赛`,lvl:0,heroBB:[c.bb,c.bb],oppBB:[c.bb,c.bb],field:c.field,paid,hands:1e9,hpl:c.hpl,mtt:true,buyin:100,
     desc:`${c.field} 人参赛，起始 ${c.bb} BB，每 ${c.hpl} 手升一级盲注，前 ${paid} 名有奖金。`};
 }
-const money=pl=>G&&G.mode==='mtt'&&pl>=1&&pl<=G.paid?Math.round(G.S.buyin*G.S.field*G.payouts[pl-1]/100):0;
+function tchScn(c){
+  c=Object.assign({startLvl:0,pace:'std',mix:'wild'},c||{});
+  const paces={fast:[5,4,'快速'],std:[8,6,'标准'],deep:[12,9,'深度']};
+  const [h1,h2,pn]=paces[c.pace]||paces.std;
+  const m=TCH_MIX[c.mix]||TCH_MIX.wild;
+  const sl=[0,3,6].includes(+c.startLvl)?+c.startLvl:0;
+  const sName=sl===0?'L1 · 600 BB 全流程':sl===3?'L4 · 100 BB 中盘切换':'L7 · 30 BB 休息后暴涨';
+  return {
+    n:'纸牌屋周赛 · 6 万单桌特训',N:9,tch:true,mtt:true,freezeout:true,lv:TCH_LV,startChips:60000,
+    lvl:sl,heroBB:[600,600],oppBB:[600,600],field:9,paid:3,hands:1e9,hpl:h1,hpl2:h2,pool:m.pool,tickets:TCH_TICKETS,
+    desc:`单桌 9 人不可二次买入，起始 60,000 筹码，13 级盲注（${sName} · ${pn}升盲 · ${m.n}），前 3 名瓜分 36 张门票。`
+  };
+}
+const money=pl=>{
+  if(!G||G.mode!=='mtt'||pl<1||pl>G.paid)return 0;
+  if(G.S&&G.S.tickets)return G.S.tickets[pl-1]||0;
+  return Math.round(G.S.buyin*G.S.field*G.payouts[pl-1]/100);
+};
+const prizeText=pl=>G&&G.S&&G.S.tickets?`${money(pl)} 张门票`:`¥${money(pl)}`;
 function openSimPlay(){
   $('simPick').hidden=true;$('simEnd').hidden=true;$('simPlay').hidden=false;$('simLog').innerHTML='';
   $('coachBox').innerHTML='<div class="note">每次轮到你行动，系统都会判断你的选择，并在这里给出理由。</div>';
 }
 function startSim(key,cfg){
-  const S=key==='cash'?cashScn(cfg):cfg?tourneyScn(cfg):SCN[key],N=S.N||9,bb=S.cash?CASH_BB:lvAt(S.lvl)[1];
-  G={key,S,cfg:cfg||null,mode:S.cash?'cash':S.mtt?'mtt':'drill',N,lvl:S.lvl,played:0,field:S.field,paid:S.paid,payouts:payoutTable(Math.max(1,S.paid)),seats:Array(N).fill(null),btn:0,decisions:[],ended:false,result:null,names:shuffle(BOT_NAMES),ni:0,stopReq:false,aiFails:0,hint:false,rebuys:0,total:S.field*S.heroBB[0]*bb,flags:{}};
+  const S=key==='cash'?cashScn(cfg):key==='tch'?tchScn(cfg):cfg?tourneyScn(cfg):SCN[key],N=S.N||9,bb=S.cash?CASH_BB:lvAt(S.lvl,S)[1];
+  G={key,S,cfg:cfg||null,mode:S.cash?'cash':S.mtt?'mtt':'drill',N,lvl:S.lvl,lvlHands:0,played:0,field:S.field,paid:S.paid,payouts:S.tickets?S.tickets.slice():payoutTable(Math.max(1,S.paid)),seats:Array(N).fill(null),btn:0,decisions:[],ended:false,result:null,names:shuffle(BOT_NAMES),ni:0,stopReq:false,aiFails:0,hint:false,rebuys:0,total:S.startChips?S.startChips*S.field:S.field*S.heroBB[0]*bb,flags:{}};
   if(S.cash){G.pool=S.pool;G.buyin=100*bb;G.cs={hands:0,vpip:0,pfr:0,curve:[]}}
-  seatPlayer(SIM_HERO,newPlayer('你','hero',ri(S.heroBB[0],S.heroBB[1])*bb,true));
-  const n=Math.min(N,S.field),sty=S.cash?shuffle(S.pool):null;
-  for(let i=0,c=1;c<n&&i<N;i++){if(i===SIM_HERO)continue;seatPlayer(i,newPlayer(nextName(),sty?sty[c-1]:rnd(STYLE_POOL),ri(S.oppBB[0],S.oppBB[1])*bb));c++}
+  seatPlayer(SIM_HERO,newPlayer('你','hero',S.startChips||ri(S.heroBB[0],S.heroBB[1])*bb,true));
+  const n=Math.min(N,S.field),sty=(S.cash||S.pool)?shuffle(S.pool):null;
+  for(let i=0,c=1;c<n&&i<N;i++){
+    if(i===SIM_HERO)continue;
+    const stk=S.startChips?(S.lvl===0?S.startChips:Math.round(ri(40000,100000)/1000)*1000):ri(S.oppBB[0],S.oppBB[1])*bb;
+    seatPlayer(i,newPlayer(nextName(),sty?sty[c-1]:rnd(STYLE_POOL),stk));c++;
+  }
+  if(S.startChips)G.total=tablePlayers().reduce((a,p)=>a+p.stack,0);
   G.btn=ri(0,N-1);while(!G.seats[G.btn])G.btn=(G.btn+1)%N;
   saveTourney();openSimPlay();runSim();
 }
 // a tournament is saved between hands so it can be resumed later
-const saveKey=m=>m==='cash'?'cashSave':'simSave';
+const saveKey=m=>m==='cash'?'cashSave':(m==='tch'||(G&&G.S&&G.S.tch))?'tchSave':'simSave';
 function saveTourney(){
   if(!G||(G.mode!=='mtt'&&G.mode!=='cash'))return;
   const K=saveKey(G.mode);
   if(G.ended){ls.set(K,null);return}
   const n=G.decisions.length;
-  ls.set(K,{v:1,key:G.key,cfg:G.cfg,lvl:G.lvl,played:G.played,field:G.field,btn:G.btn,total:G.total,flags:G.flags,names:G.names,ni:G.ni,buyin:G.buyin,cs:G.cs,rebuys:G.rebuys,
+  ls.set(K,{v:1,key:G.key,cfg:G.cfg,lvl:G.lvl,lvlHands:G.lvlHands||0,played:G.played,field:G.field,btn:G.btn,total:G.total,flags:G.flags,names:G.names,ni:G.ni,buyin:G.buyin,cs:G.cs,rebuys:G.rebuys,
     seats:G.seats.map(q=>q&&{name:q.name,style:q.style,stack:q.stack,isHero:q.isHero}),
     decisions:G.decisions.map((d,i)=>i<n-60&&d.res!=='no'?Object.assign({},d,{ctx:''}):d),saved:Date.now()});
 }
 function resumeSim(mode){
-  const cash=mode==='cash',v=ls.get(saveKey(mode),null);if(!v)return;
-  const S=cash?cashScn(v.cfg):tourneyScn(v.cfg),N=S.N||9;
-  G={key:v.key,S,cfg:v.cfg,mode:cash?'cash':'mtt',N,lvl:v.lvl,played:v.played,field:v.field,paid:S.paid,payouts:payoutTable(Math.max(1,S.paid)),seats:Array(N).fill(null),btn:v.btn,decisions:v.decisions||[],ended:false,result:null,names:v.names,ni:v.ni,stopReq:false,aiFails:0,hint:false,rebuys:v.rebuys||0,total:v.total,flags:v.flags||{}};
+  const cash=mode==='cash',tch=mode==='tch',v=ls.get(saveKey(mode),null);if(!v)return;
+  const S=cash?cashScn(v.cfg):tch?tchScn(v.cfg):tourneyScn(v.cfg),N=S.N||9;
+  G={key:v.key,S,cfg:v.cfg,mode:cash?'cash':'mtt',N,lvl:v.lvl,lvlHands:v.lvlHands||0,played:v.played,field:v.field,paid:S.paid,payouts:S.tickets?S.tickets.slice():payoutTable(Math.max(1,S.paid)),seats:Array(N).fill(null),btn:v.btn,decisions:v.decisions||[],ended:false,result:null,names:v.names,ni:v.ni,stopReq:false,aiFails:0,hint:false,rebuys:v.rebuys||0,total:v.total,flags:v.flags||{}};
   if(cash){G.pool=S.pool;G.buyin=v.buyin;G.cs=v.cs||{hands:0,vpip:0,pfr:0,curve:[]}}
   v.seats.forEach((q,i)=>{if(q)seatPlayer(i,newPlayer(q.name,q.style,q.stack,q.isHero))});
-  openSimPlay();toast(cash?`回到现金桌：已打 ${G.played} 手`:`继续比赛：第 ${G.played+1} 手，剩余 ${G.field} 人`);runSim();
+  openSimPlay();toast(cash?`回到现金桌：已打 ${G.played} 手`:tch?`回到纸牌屋周赛：第 ${G.played+1} 手 · L${G.lvl+1} · 剩余 ${G.field} 人`:`继续比赛：第 ${G.played+1} 手，剩余 ${G.field} 人`);runSim();
 }
 function stopSim(kind){
   if(!G)return;G.stopReq=kind;
@@ -2119,7 +2164,7 @@ function waitNext(){
 
 async function playHand(){
   const occ=[];for(let k=1;k<=G.N;k++){const i=(G.btn+k)%G.N;if(G.seats[i])occ.push(i)}
-  const cashG=G.mode==='cash',n=occ.length,[sb,bb]=cashG?[CASH_BB/2,CASH_BB]:lvAt(G.lvl),ante=cashG?0:bb;
+  const cashG=G.mode==='cash',[sb,bb,anteVal]=cashG?[CASH_BB/2,CASH_BB,0]:lvAt(G.lvl),n=occ.length,ante=cashG?0:(anteVal!=null?anteVal:bb);
   tablePlayers().forEach(p=>{p.folded=false;p.allin=false;p.bet=0;p.total=0;p.acted=false;p.start=p.stack;p.pf='';p.pos='';p.shown=false});
   let sbS,bbS;
   if(n===2){sbS=G.btn;bbS=occ[0];G.seats[sbS].pos='SB';G.seats[bbS].pos='BB'}
@@ -2217,7 +2262,7 @@ function afterHand(){
     if(p.isHero){
       if(G.mode==='drill'&&G.played<G.S.hands){G.rebuys++;p.stack=ri(G.S.heroBB[0],G.S.heroBB[1])*bbAmt();hlog('你出局了。训练模式下会自动重新坐下，继续练习。');toast('你出局了，已重新坐下继续练习');continue}
       G.result={type:'bust',place:G.field};G.ended=true;
-    }else{G.seats[p.seat]=null;hlog(`${p.name} 出局（第 ${G.field} 名${money(G.field)?`，奖金 ¥${money(G.field)}`:''}）`)}
+    }else{G.seats[p.seat]=null;hlog(`${p.name} 出局（第 ${G.field} 名${money(G.field)?`，奖金 ${prizeText(G.field)}`:''}）`)}
     G.field--;
   }
   if(G.ended)return;
@@ -2233,7 +2278,15 @@ function afterHand(){
     seatPlayer(s,newPlayer(nextName(),rnd(STYLE_POOL),Math.max(bbAmt()*3,Math.round(avg*(.35+Math.random()*1.5)/100)*100)));moved++;
   }
   if(moved)hlog(`${moved} 位玩家从其他桌移到你这桌。`);
-  if(G.played%G.S.hpl===0){G.lvl++;const [s,b]=lvAt(G.lvl);toast(`盲注升级：${s}/${b}，前注 ${b}`)}
+  G.lvlHands=(G.lvlHands||0)+1;
+  const curHpl=(G.S.tch&&G.lvl>=6&&G.S.hpl2)?G.S.hpl2:G.S.hpl;
+  if(G.lvlHands>=curHpl){
+    G.lvl++;G.lvlHands=0;
+    const [s,b,an]=lvAt(G.lvl);
+    toast(`盲注升级 L${G.lvl+1}：${s}/${b}，前注 ${an}`);
+    if(G.S.tch&&G.lvl===3)toast('进入 L4（100 BB 起）：切回正规紧凶模式，抓 10 BB 疯子！');
+    if(G.S.tch&&G.lvl===6)toast('休息结束进入 L7：15 分钟加速暴涨期，准备推弃抢死钱！');
+  }
   if(G.mode==='mtt')mttEvents();
   if(G.S.end==='itm'&&G.field<=G.paid){G.result={type:'itm',place:G.field};G.ended=true;return}
   if(tablePlayers().length===1&&G.field===1){G.result={type:'win',place:1};G.ended=true;return}
@@ -2242,9 +2295,9 @@ function afterHand(){
 }
 function mttEvents(){
   const f=G.flags,F=G.field,PD=G.paid;
-  if(!f.bubble&&F>PD&&F<=PD+Math.max(3,Math.round(PD*.15))){f.bubble=true;toast(`泡沫期：再淘汰 ${F-PD} 人就进钱圈`)}
-  if(!f.itm&&F<=PD){f.itm=true;toast(`进入钱圈！剩下的 ${F} 人至少能拿 ¥${money(F)}`)}
-  if(!f.ft&&F<=9){f.ft=true;toast('决赛桌！所有剩余玩家都在这一桌了')}
+  if(!f.bubble&&F>PD&&F<=PD+Math.max(G.S&&G.S.tch?1:3,Math.round(PD*.15))){f.bubble=true;toast(`泡沫期：再淘汰 ${F-PD} 人就进钱圈`)}
+  if(!f.itm&&F<=PD){f.itm=true;toast(`进入钱圈！剩下的 ${F} 人至少能拿 ${prizeText(F)}`)}
+  if(!f.ft&&F<=9&&!(G.S&&G.S.tch)){f.ft=true;toast('决赛桌！所有剩余玩家都在这一桌了')}
   if(!f.hu&&F===2){f.hu=true;toast('单挑！')}
 }
 
@@ -2259,11 +2312,13 @@ function aggRange(agg){
 }
 function oppRangeFor(v){if(!v)return 100;if(H.street>0)return v.rng||100;if(v.pf==='raise')return v===H.pfr?aggRange(v):8;if(v.pf==='call')return 35;return 100}
 const betKeep=(toCall,pot,allin)=>allin?.25:Math.max(.2,Math.min(.65,.65-.3*toCall/Math.max(1,pot-toCall)));
+const TCH_SPEC=new Set(['22','33','44','55','66','77','88','99','TT','A2s','A3s','A4s','A5s','A6s','A7s','A8s','A9s','KQs','KJs','QJs','QTs','JTs','J9s','T9s','98s','87s','76s','65s']);
+const isTchSpec=k=>TCH_SPEC.has(k);
 function icmPremium(p,opp){
   if(!opp)return 0;const ph=phase(),covered=opp.start>=p.start;
-  if(ph==='ft'){
+  if(ph==='ft'||(G.S&&G.S.tch&&tablePlayers().length<=5)){
     const alive=tablePlayers(),st=alive.map(x=>x.start),hi=alive.indexOf(p),vi=alive.indexOf(opp);if(hi<0||vi<0)return 0;
-    const pay=G.payouts.slice(0,alive.length),risk=Math.min(st[hi],st[vi]);
+    const pay=G.payouts.slice(0,Math.min(alive.length,G.payouts.length)),risk=Math.min(st[hi],st[vi]);
     const now=icmMask(st,pay)[hi],w=st.slice(),l=st.slice();w[hi]+=risk;w[vi]-=risk;l[hi]-=risk;l[vi]+=risk;
     const ew=icmMask(w,pay)[hi],el=icmMask(l,pay)[hi];if(ew-el<=0)return 0;
     return Math.max(0,Math.min(.25,(now-el)/(ew-el)-.5));
@@ -2284,6 +2339,54 @@ function botRule(p){
   if(H.street===0){
     const kind=preflopKind(p);
     if(G.mode==='cash'&&kind!=='shove')return botCashPre(p,st,key,R);
+    if(G.S&&G.S.tch&&kind!=='shove'){
+      const wild=p.style==='lag'||p.style==='station';
+      if(kind==='open'){
+        if(toCall===0)return R<st.aggr*.3&&pctO<=30?raiseTo(H.bb*(G.lvl<=1?5:3)):{type:'check'};
+        if(eff<=15)return pct<=pushPct(PUSH[p.pos]?p.pos:'SB',eff)*st.range?{type:'allin'}:{type:'fold'};
+        if(G.lvl<=1){
+          const op=(OPEN[p.pos]||40)*st.range*(wild?1.25:1);
+          if(pctO<=op){
+            if(wild)return raiseTo(H.bb*(R<0.8?ri(8,10):ri(5,7)));
+            if(p.style==='tight')return raiseTo(H.bb*(pct<=10&&R<0.6?ri(8,10):ri(4,6)));
+            return raiseTo(H.bb*ri(4,6));
+          }
+          return {type:'fold'};
+        }
+        if(G.lvl===2){
+          const op=(OPEN[p.pos]||40)*st.range*(wild?1.1:1);
+          if(pctO<=op)return raiseTo(H.bb*(wild?(R<0.5?ri(6,10):ri(3,4)):(p.pos==='SB'?3.5:3)));
+          return {type:'fold'};
+        }
+        if(G.lvl<=5){
+          if(pctO<=(OPEN[p.pos]||40)*st.range){
+            if(wild&&R<0.3)return raiseTo(H.bb*ri(6,10));
+            return raiseTo(H.bb*(wild?2.5:p.pos==='SB'?3:2.3));
+          }
+          return {type:'fold'};
+        }
+        const bMul=(phase()==='bubble'&&(p.style==='tight'||p.style==='reg'))?0.75:1;
+        if(pctO<=(OPEN[p.pos]||40)*st.range*bMul)return raiseTo(H.bb*(p.pos==='SB'?3:eff>40?2.5:2.2));
+        return {type:'fold'};
+      }
+      if(kind==='raise'){
+        if(G.lvl<=2&&toCall<=p.stack*0.08){
+          if(pct<=4.5)return raiseTo(H.curBet*3);
+          if((p.style==='station'&&pct<=40)||(p.style==='lag'&&pct<=28)||(p.style==='reg'&&(isTchSpec(key)||pct<=18)))return {type:'call'};
+          return {type:'fold'};
+        }
+        if(G.lvl>=3&&G.lvl<=5&&H.curBet>=H.bb*6){
+          if(pct<=4.5*st.range)return eff<=40?{type:'allin'}:raiseTo(H.curBet*2.8);
+          if(p.style==='lag'&&pct<=12&&eff>40)return {type:'call'};
+          return {type:'fold'};
+        }
+      }
+      if(kind==='3bet'&&G.lvl>=3){
+        if(pct<=4*st.range)return {type:'allin'};
+        if(p.style==='lag'&&pct<=9&&eff>35&&R<0.55)return {type:'call'};
+        return pct<=7*st.call&&eff>50?{type:'call'}:{type:'fold'};
+      }
+    }
     if(kind==='open'){
       if(toCall===0)return R<st.aggr*.3&&pctO<=30?raiseTo(H.bb*3):{type:'check'};
       if(eff<=15)return pct<=pushPct(PUSH[p.pos]?p.pos:'SB',eff)*st.range?{type:'allin'}:{type:'fold'};
@@ -2335,7 +2438,7 @@ function coach(p){
   const C={ok:{},rec:'fold',why:'',cat:'',num:''};
   const set=(rec,ok)=>{C.rec=rec;C.ok=ok};
   if(H.street===0){
-    const kind=preflopKind(p);
+    const kind=preflopKind(p),tch=!!(G.S&&G.S.tch);
     if(G.mode==='cash'&&kind!=='shove')return coachCashPre(p,C,set);
     if(kind==='open'){
       if(toCall===0){C.cat='翻牌前';set('check',{check:'ok',raise:'mid',allin:'no'});C.why='没人加注，你在大盲可以免费看翻牌。';return C}
@@ -2345,7 +2448,13 @@ function coach(p){
         if(pct<=pp-2)set('allin',{allin:'ok'});else if(pct<=pp+2)set('allin',{allin:'ok',fold:'mid'});else set('fold',{fold:'ok'});
         return C;
       }
-      const op=OPEN[pos]||40;C.cat='开池';
+      const op=OPEN[pos]||40;C.cat=tch&&G.lvl<=1?'周赛超深开池':'开池';
+      if(tch&&G.lvl<=1&&eff>=150){
+        const sz=G.lvl===0?'4 到 6 BB':'3 到 4 BB';
+        C.why=`${key} 在开池排序里约前 ${pctO.toFixed(0)}%，${pos} 位推荐开池前 ${op}%。现在处于 L${G.lvl+1}（${eff.toFixed(0)} BB 超深），不要只开 2 BB 引来全桌跟注，建议加注到 ${sz}。`;
+        if(pctO<=op-2)set('raise',{raise:'ok'});else if(pctO<=op+2)set('raise',{raise:'ok',fold:'ok'});else set('fold',{fold:'ok'});
+        return C;
+      }
       if(eff<=25){
         const pp=pushPct(PUSH[pos]?pos:'SB',eff);
         C.why=`${key} 在开池排序里约前 ${pctO.toFixed(0)}%，${pos} 位推荐开池前 ${op}%。${eff.toFixed(1)} BB 时可以加注到 2.2 BB，也可以用前 ${pp.toFixed(0)}% 的牌直接全下。第一个入池不要平跟。`;
@@ -2366,11 +2475,48 @@ function coach(p){
         else if(bbDef)set('call',{call:'ok',fold:'mid'});else set('fold',{fold:'ok'});
         return C;
       }
+      if(tch&&H.curBet>=H.bb*5){
+        const ast=agg?agg.style:'reg',oppTotal=agg?agg.stack+agg.bet:p.stack+p.bet;
+        const remMult=Math.max(0,Math.min(p.stack+p.bet,oppTotal)-H.curBet)/Math.max(1,toCall);
+        if(G.lvl<=1&&remMult>=15){
+          C.cat='超深面对大注';
+          if(pct<=5){
+            set('raise',{raise:'ok',allin:'no'});
+            C.why=`虽然对手开池到 ${fBB(H.curBet)}，但现在是 L${G.lvl+1} 超深阶段（有效剩余约 ${remMult.toFixed(0)} 倍跟注额）。拿 ${key} 必须 3bet 隔离到 3 倍左右，绝不能慢打放多人进池。`;
+            return C;
+          }
+          if(isTchSpec(key)&&['HJ','CO','BTN','SB','BB'].includes(pos)){
+            set('call',{call:'ok',fold:'mid'});
+            C.why=`L${G.lvl+1} 超深阶段（双方还剩 ${remMult.toFixed(0)} 倍跟注额，远超 15 倍法则）。${key} 有高隐含赔率，适合跟注买暗三或坚果花；但翻牌没中就果断弃牌，记住本场不可二次买入。`;
+            return C;
+          }
+          set('fold',{fold:'ok'});
+          C.why=`这是不可二次买入的周赛。虽然还有 ${remMult.toFixed(0)} 倍深度，但 ${key} 容易中一对被压踢脚、赢小池输光 60,000 整条命，直接弃牌保命。`;
+          return C;
+        }
+        C.cat='中盘抓大注';
+        const thr=(ast==='lag'||ast==='station')?9:4.5;
+        if(pct<=thr){
+          if(eff<=40)set('allin',{allin:'ok',raise:'mid'});
+          else set('raise',{raise:'ok',allin:eff<=50?'mid':'no'});
+          C.why=`进入 L${G.lvl+1}（剩余倍数 ${remMult.toFixed(1)} 倍，不足 15 倍法则或已进过渡期），不可再跟大注赌隐含赔率。面对${(STYLES[ast]||{}).n||''}对手开到 ${fBB(H.curBet)}，${key} 排在前 ${pct.toFixed(0)}%，属于前 ${thr}% 强牌，直接${eff<=40?'全下':'重拳 3bet'}收割死钱！`;
+          return C;
+        }
+        set('fold',{fold:'ok'});
+        C.why=`现在是 L${G.lvl+1}，有效剩余只有 ${remMult.toFixed(1)} 倍跟注额（不足 15 倍法则），一圈盲注才 2.5 BB。${key}（前 ${pct.toFixed(0)}%）不值得去接 ${fBB(H.curBet)} 大注，耐心弃牌等前 ${thr}% 强牌反打最赚。`;
+        return C;
+      }
       const callR=pos==='BB'?35:['BTN','CO'].includes(pos)?12:6;
       C.why=`${ap} 开池加注，你有 ${eff.toFixed(0)} BB。前 5% 左右的强牌适合 3bet；${pos} 位大约可以用前 ${callR}% 的牌跟注${pos==='BB'?'（大盲已经投入 1 BB，跟注更便宜）':''}；其他牌弃掉。${key} 排在前 ${pct.toFixed(0)}%。`;
       if(pct<=5)set('raise',{raise:'ok',call:'mid',allin:eff<=40?'mid':'no'});
       else if(pct<=callR)set('call',{call:'ok',raise:pct<=8?'mid':'no',fold:pct>callR*.8?'mid':'no'});
       else set('fold',{fold:'ok',call:pct<=callR*1.4?'mid':'no'});
+      return C;
+    }
+    if(tch){
+      C.cat='面对 3bet';
+      C.why=`周赛不可二次买入！前面已经有人开池又有人 3bet，对手范围极强。放弃之前投入的沉没成本，只用前 4%（QQ+、AK）继续，${key} 排在前 ${pct.toFixed(0)}%。`;
+      if(pct<=4)set('allin',{allin:'ok',call:'mid',raise:'ok'});else if(pct<=7&&eff>80)set('call',{call:'ok',fold:'ok'});else set('fold',{fold:'ok'});
       return C;
     }
     C.why=`前面已经有人加注又有人再加注（3bet），对手的范围很强。只用前 4% 左右的牌（QQ+、AK）继续，${key} 排在前 ${pct.toFixed(0)}%。`;
@@ -2445,8 +2591,13 @@ function spotText(p){
   const [sb,bb]=[H.sb,H.bb],ph=phase(),order=[];
   for(let k=1;k<=G.N;k++){const q=G.seats[(G.btn+k)%G.N];if(q)order.push(q)}
   const lines=order.map(q=>`${q.pos} ${q===p?'（你）':q.name+(q.isHero?'（真人玩家）':`（${(STYLES[q.style]||{}).n||''}）`)} 筹码 ${fBB(q.stack+q.bet)}${q.folded?'，已弃牌':q.allin?'，已全下':''}`);
-  return [...(G.mode==='cash'?[`现金局：6 人桌，买入 100 BB，盲注固定 ${sb}/${bb}，没有前注`]:[`比赛：${G.S.n}，剩余 ${G.field} 人，前 ${G.paid} 名有奖金，当前阶段：${PHASE_CN[ph]}`,
-    `盲注 ${sb}/${bb}，大盲前注 ${H.ante}`]),`桌上：\n${lines.join('\n')}`,
+  const hdr=G.mode==='cash'
+    ?[`现金局：6 人桌，买入 100 BB，盲注固定 ${sb}/${bb}，没有前注`]
+    :[G.S&&G.S.tch
+      ?`比赛：${G.S.n}（不可二次买入），当前级别 L${G.lvl+1}，剩余 ${G.field} 人，前 ${G.paid} 名有门票奖励，当前阶段：${PHASE_CN[ph]}`
+      :`比赛：${G.S.n}，剩余 ${G.field} 人，前 ${G.paid} 名有奖金，当前阶段：${PHASE_CN[ph]}`,
+      `盲注 ${sb}/${bb}，大盲前注 ${H.ante}`];
+  return [...hdr,`桌上：\n${lines.join('\n')}`,
     `${p===G.seats[SIM_HERO]?'你':p.name}的手牌：${p.cards.map(cardTxt).join(' ')}${H.board.length?`；公共牌：${H.board.map(cardTxt).join(' ')}`:''}`,
     `本手到目前的行动：\n${H.acts.slice(1).join('\n')||'（还没有人行动）'}`,
     `现在轮到${p===G.seats[SIM_HERO]?'你':p.name}（${p.pos}），底池 ${fBB(potNow())}，需要跟注 ${fBB(Math.max(0,H.curBet-p.bet))}`].join('\n');
@@ -2665,7 +2816,11 @@ async function askCaigeLeft({title,contextText,question}={}){
 }
 const COACH_SYS='你是财哥，杰哥的实战型德州扑克锦标赛（MTT）教练。根据给出的牌局信息和系统的规则判断，讲清楚杰哥这一步好在哪里或错在哪里、更好的打法是什么、背后是哪个核心概念（位置、大盲数、底池赔率、弃牌率、ICM 等）。引用具体数字。用简体中文，语气亲切干练、直击本质，不超过 220 字，不要用 Markdown 标题和表格。';
 const COACH_SYS_CASH='你是财哥，杰哥的实战型德州扑克现金局教练（6 人桌、100 BB）。根据给出的牌局信息和系统的规则判断，讲清楚杰哥这一步好在哪里或错在哪里、更好的打法是什么、背后是哪个核心概念（位置、开池范围、3bet、大盲防守、底池赔率、隐含赔率、SPR、防守频率、对手类型等）。引用具体数字。用简体中文，语气亲切干练、直击本质，不超过 220 字，不要用 Markdown 标题和表格。';
-const coachSys=()=>G&&G.mode==='cash'?COACH_SYS_CASH:COACH_SYS;
+const coachSys=()=>{
+  if(G&&G.mode==='cash')return COACH_SYS_CASH;
+  if(G&&G.S&&G.S.tch)return COACH_SYS+`\n补充背景：这是「纸牌屋周赛 · 6 万单桌特训」（不可二次买入），目前处于 L${G.lvl+1}（L1–L3 为 600–150 BB 超深发育期可打 15 倍隐含赔率；L4–L6 为 100–60 BB 紧凶抓大注期；L7+ 为休息后盲注暴涨推弃期）。请紧扣当前级别与不可二次买入规则讲解。`;
+  return COACH_SYS;
+};
 const FOLLOW_SYS='\n杰哥之后可能会追问。回答追问时紧扣这手牌和上面的局面，直接回答问题，不超过 200 字。';
 const AI_SUG=['为什么不是别的选择？','如果对手是松凶玩家呢？','换一个位置会怎样？','用更直白的话再拆解一遍'];
 function aiNotReady(el){
@@ -2734,7 +2889,30 @@ async function aiReview(el){
 }
 
 /* ---------- UI ---------- */
+function renderTchCard(){
+  const tv=ls.get('tchSave',null),tc=Object.assign({startLvl:0,pace:'std',mix:'wild'},ls.get('tchCfg',{})),T=$('tchCard');
+  if(!T)return;
+  let tvTxt='';
+  if(tv){
+    const h=tv.seats.find(q=>q&&q.isHero),[sb,bb,an]=lvAt(tv.lvl,tchScn(tv.cfg));
+    tvTxt=`L${tv.lvl+1}（${sb}/${bb}·前注 ${an}） · 已打 ${tv.played} 手 · 剩余 ${tv.field} 人 · 你有 ${h?Math.round(h.stack/bb):0} BB`;
+  }
+  T.innerHTML=`<div class="row" style="justify-content:space-between;align-items:center"><div class="eyebrow">纸牌屋周赛 · 6 万单桌特训</div><span class="pill cur">单桌 9 人 · 不可二次买入 · 13 级盲注 · 10 BB 疯桌</span></div>
+    <h2 style="margin:6px 0 6px">周赛 60,000 起始码实战特训</h2>
+    <p class="note" style="max-width:72ch">完整复刻 60,000 起始码、13 级盲注与“不可二次买入”规则：<b>L1–L3</b> 抓 15 倍隐含赔率吃 10 BB 疯桌大鱼；<b>L4–L6</b> 切回正规紧凶收割大注；<b>L7+</b> 休息后暴涨冲门票圈（前 3 名共 36 张门票）。</p>
+    ${tv?`<div class="resume"><div style="min-width:0"><b>上次的周赛特训还没打完</b><p class="note">${tvTxt}</p></div><div class="row"><button class="btn gold" id="tchResume">继续周赛</button><button class="btn ghost sm" id="tchDrop">放弃这场</button></div></div>`:''}
+    <div class="row" style="margin-top:14px;align-items:flex-end">
+      <label class="f">起打级别 <select id="tchStartLvl"><option value="0">L1 · 600 BB 全流程</option><option value="3">L4 · 100 BB 中盘切换</option><option value="6">L7 · 30 BB 休息后暴涨</option></select></label>
+      <label class="f">升盲节奏 <select id="tchPace"><option value="fast">快速（前 5 / 后 4 手）</option><option value="std">标准（前 8 / 后 6 手）</option><option value="deep">深度（前 12 / 后 9 手）</option></select></label>
+      <label class="f">桌风 <select id="tchMix"><option value="wild">10 BB 疯桌（多松凶/跟注站）</option><option value="mixed">混合野桌（有紧弱/标准）</option></select></label>
+      <button class="btn ${tv?'ghost':'gold'}" id="tchStart">${tv?'开一场新周赛':'开始周赛特训'}</button>
+    </div>${tv?'<p class="note" style="margin-top:8px">开一场新周赛会覆盖上面那场还没打完的存档。</p>':''}`;
+  $('tchStartLvl').value=String(tc.startLvl);$('tchPace').value=tc.pace;$('tchMix').value=tc.mix;
+  $('tchStart').onclick=()=>{const cfg={startLvl:+$('tchStartLvl').value,pace:$('tchPace').value,mix:$('tchMix').value};ls.set('tchCfg',cfg);startSim('tch',cfg)};
+  if(tv){$('tchResume').onclick=()=>resumeSim('tch');$('tchDrop').onclick=e=>{const b=e.currentTarget;if(b.dataset.sure){ls.set('tchSave',null);renderScnPick()}else{b.dataset.sure='1';b.textContent='确定放弃？'}}}
+}
 function renderScnPick(){
+  renderTchCard();
   const sv=ls.get('simSave',null),c=Object.assign({field:45,bb:100,hpl:12},ls.get('mttCfg',{})),M=$('mttCard');
   let svTxt='';
   if(sv){const h=sv.seats.find(q=>q&&q.isHero);svTxt=`${sv.cfg.field} 人锦标赛 · 已打 ${sv.played} 手 · 剩余 ${sv.field} 人 · 你有 ${h?Math.round(h.stack/lvAt(sv.lvl)[1]):0} BB · 盲注 ${lvAt(sv.lvl).join('/')}`}
@@ -2795,9 +2973,10 @@ function renderSimStatus(){
   if(cash){const cs=G.cs,n=cs.hands,net=cs.curve.length?cs.curve[cs.curve.length-1]:0;
     rows=[['盲注','0.5 / 1 BB（固定，无前注）'],['已打手数',`${G.played}${G.S.hands<1e9?' / '+G.S.hands:''}`],['盈亏',sgn1(net)+' BB'],['bb/100',n?sgn1(net/n*100):'—'],['入池率 VPIP',n?Math.round(cs.vpip/n*100)+'%':'—'],['翻牌前加注率 PFR',n?Math.round(cs.pfr/n*100)+'%':'—'],['总买入',`${Math.round(G.buyin/CASH_BB)} BB${G.rebuys?` · 输光重买 ${G.rebuys} 次`:''}`]];
   }else{
-    const [sb,bb]=lvAt(G.lvl),nx=G.S.hpl-(G.played%G.S.hpl);
-    rows=[['盲注 / 前注',`${sb}/${bb} · ${bb}（${nx} 手后升级）`],['剩余人数',`${G.field}${mtt?' / '+G.S.field:''} 人 · 前 ${G.paid} 名有奖金`]];
-    if(mtt)rows.push(['平均筹码',fBB(G.total/G.field)],['你的排名',rankText()],['奖金',`进圈 ¥${money(G.paid)} · 冠军 ¥${money(1)}`],['已打手数',String(G.played)]);
+    const [sb,bb,anteVal]=lvAt(G.lvl),ante=anteVal!=null?anteVal:bb,curHpl=(G.S.tch&&G.lvl>=6&&G.S.hpl2)?G.S.hpl2:G.S.hpl,nx=Math.max(1,curHpl-(G.lvlHands||0));
+    rows=[[G.S.tch?`L${G.lvl+1} 盲注 / 前注`:'盲注 / 前注',`${sb}/${bb} · ${ante}（${nx} 手后升级）`],['剩余人数',`${G.field}${mtt?' / '+G.S.field:''} 人 · 前 ${G.paid} 名有${G.S.tickets?'门票':'奖金'}${G.S.freezeout?'（不可重买）':''}`]];
+    if(G.S.tch)rows.push(['特训阶段',G.lvl<=2?'L1–L3 超深发育（15 倍隐含赔率）':G.lvl<=5?'L4–L6 紧凶收割（抓大注）':'L7+ 休息后暴涨（推弃 & 偷盲）']);
+    if(mtt)rows.push(['平均筹码',fBB(G.total/G.field)],['你的排名',rankText()],['奖励',`进圈 ${prizeText(G.paid)} · 冠军 ${prizeText(1)}`],['已打手数',String(G.played)]);
     else rows.push(['已打手数',`${G.played}/${G.S.hands}${G.rebuys?` · 重新坐下 ${G.rebuys} 次`:''}`]);
   }
   rows.push(['决策正确率',d.length?`${Math.round(good/d.length*100)}%（${good}/${d.length}）`:'—']);
@@ -2820,7 +2999,10 @@ function renderActions(){
   const ak=`${H.no}-${H.street}-${H.curBet}-${p.bet}`;if(G.actKey===ak&&A.querySelector('[data-a]'))return;G.actKey=ak;
   const canRaise=max>H.curBet&&p.stack>toCall;
   const pre=[];const pot=potNow();
-  if(H.street===0&&H.pfRaises===0)(G.mode==='cash'?[2.5,3,4]:[2.2,2.5,3]).forEach(x=>pre.push([`${x} BB`,x*bb]));
+  if(H.street===0&&H.pfRaises===0){
+    const arr=G.mode==='cash'?[2.5,3,4]:(G.S&&G.S.tch?(G.lvl<=0?[4,6,8]:G.lvl===1?[3,4,6]:[2.2,2.5,3]):[2.2,2.5,3]);
+    arr.forEach(x=>pre.push([`${x} BB`,x*bb]));
+  }
   else if(H.street===0)[3,4].forEach(x=>pre.push([`${x} 倍`,H.curBet*x]));
   else{const base=pot+toCall;[[.33,'1/3 池'],[.5,'1/2 池'],[.75,'3/4 池'],[1,'1 池']].forEach(([f,l])=>pre.push([l,H.curBet+toCall+base*f]))}
   A.innerHTML=`<div class="row" style="justify-content:center">
@@ -2851,9 +3033,9 @@ function showCoach(rec){
 function resultText(){
   const r=G.result||{type:'stop'};
   if(G.mode==='cash'){const cs=G.cs,net=cs.curve.length?cs.curve[cs.curve.length-1]:0;return `打了 ${cs.hands} 手，${net>=0?'赢了':'输了'} ${Math.abs(net).toFixed(1)} BB${cs.hands?`（${sgn1(net/cs.hands*100)} bb/100）`:''}`}
-  if(r.type==='bust')return `第 ${r.place} 名出局${r.place<=G.paid?(G.mode==='mtt'?`，奖金 ¥${money(r.place)}`:'（进了钱圈）'):''}`;
+  if(r.type==='bust')return `第 ${r.place} 名出局${r.place<=G.paid?(G.mode==='mtt'?`，奖励 ${prizeText(r.place)}`:'（进了钱圈）'):''}`;
   if(r.type==='itm')return `成功进入钱圈（剩 ${r.place} 人）`;
-  if(r.type==='win')return G.mode==='mtt'?`夺得冠军！奖金 ¥${money(1)}`:'夺得冠军！';
+  if(r.type==='win')return G.mode==='mtt'?`夺得冠军！奖励 ${prizeText(1)}`:'夺得冠军！';
   if(r.type==='done')return `打完 ${G.played} 手，筹码 ${fBB(G.seats[SIM_HERO].stack)}${G.rebuys?`，中途重新坐下 ${G.rebuys} 次`:''}`;
   return `提前结束（打了 ${G.played} 手）`;
 }

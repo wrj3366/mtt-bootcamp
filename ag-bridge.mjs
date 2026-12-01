@@ -261,7 +261,7 @@ export function readSharedStore() {
 export function patchSharedStore(patch) {
   if (!patch || typeof patch !== 'object') return readSharedStore();
   const cur = readSharedStore();
-  const ALLOWED_KEYS = ['state', 'simSave', 'cashSave', 'mttCfg', 'cashCfg', 'ai', 'tab'];
+  const ALLOWED_KEYS = ['state', 'simSave', 'cashSave', 'mttCfg', 'cashCfg', 'tchSave', 'tchCfg', 'ai', 'tab'];
   for (const k of ALLOWED_KEYS) {
     if (Object.prototype.hasOwnProperty.call(patch, k)) {
       if (k === 'state' && cur.state && patch.state) {
