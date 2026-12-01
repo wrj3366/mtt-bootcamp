@@ -7,11 +7,14 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, extname } from 'node:path';
 import {
   antigravityChat,
+  listSessionArchives,
   openCaigeConversation,
   patchSharedStore,
   probeAntigravity,
   readLiveSpot,
+  readSessionArchive,
   readSharedStore,
+  saveSessionArchive,
   syncRuntimeFromEnv,
   writeLiveSpot,
 } from './ag-bridge.mjs';
@@ -114,6 +117,23 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, spot: writeLiveSpot(data) });
     } catch {
       return send(res, 400, { error: { message: '牌局快照格式错误' } });
+    }
+  }
+  if (req.method === 'GET' && path === '/api/sessions') {
+    return send(res, 200, { sessions: listSessionArchives() });
+  }
+  if (req.method === 'GET' && path === '/api/session') {
+    const id = new URL(req.url, 'http://x').searchParams.get('id') || 'latest';
+    const session = readSessionArchive(id);
+    return session ? send(res, 200, { session }) : send(res, 404, { error: { message: '未找到该场记录' } });
+  }
+  if (req.method === 'POST' && path === '/api/session') {
+    try {
+      const data = JSON.parse(await readBody(req));
+      const saved = saveSessionArchive(data);
+      return saved ? send(res, 200, { ok: true, ...saved }) : send(res, 400, { error: { message: '复盘记录格式错误' } });
+    } catch {
+      return send(res, 400, { error: { message: '复盘记录格式错误' } });
     }
   }
   if (req.method === 'POST' && path === '/api/chat') return proxyChat(req, res);

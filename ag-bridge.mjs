@@ -11,6 +11,9 @@ const RUNTIME_FILE = join(DATA_DIR, 'runtime.json');
 const STORE_FILE = join(DATA_DIR, 'store.json');
 const REPO_DIR = dirname(fileURLToPath(import.meta.url));
 const LIVE_SPOT_FILE = join(REPO_DIR, '.mtt-live-spot.json');
+const SESSIONS_DIR = join(REPO_DIR, '.mtt-sessions');
+const SESSIONS_INDEX = join(SESSIONS_DIR, 'index.json');
+const SESSIONS_LATEST = join(SESSIONS_DIR, 'latest.json');
 const VALID_TIERS = new Set(['flash_lite', 'flash', 'pro']);
 
 function resolveAppDataDir() {
@@ -311,4 +314,68 @@ export function writeLiveSpot(spot) {
     // ignore
   }
   return out;
+}
+
+function writePublicJson(filePath, obj) {
+  mkdirSync(SESSIONS_DIR, { recursive: true });
+  const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+  writeFileSync(tmp, JSON.stringify(obj, null, 2), { encoding: 'utf8', mode: 0o644 });
+  renameSync(tmp, filePath);
+}
+
+export function listSessionArchives() {
+  try {
+    if (existsSync(SESSIONS_INDEX)) {
+      const j = JSON.parse(readFileSync(SESSIONS_INDEX, 'utf8'));
+      if (Array.isArray(j)) return j;
+    }
+  } catch {
+    // ignore
+  }
+  return [];
+}
+
+export function readSessionArchive(id = 'latest') {
+  const clean = String(id || 'latest').trim();
+  if (clean !== 'latest' && !/^[a-zA-Z0-9_-]+$/.test(clean)) return null;
+  const file = clean === 'latest' ? SESSIONS_LATEST : join(SESSIONS_DIR, `${clean}.json`);
+  try {
+    if (existsSync(file)) {
+      const j = JSON.parse(readFileSync(file, 'utf8'));
+      if (j && typeof j === 'object') return j;
+    }
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function saveSessionArchive(session) {
+  if (!session || typeof session !== 'object' || Array.isArray(session)) return null;
+  const d = new Date();
+  const pad = (n) => String(n).padStart(2, '0');
+  const safeKey = String(session.key || session.mode || 'mtt').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24) || 'mtt';
+  const id = `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}_${pad(d.getHours())}${pad(d.getMinutes())}${pad(d.getSeconds())}_${safeKey}`;
+  const out = { id, savedAt: Date.now(), ...session };
+  writePublicJson(join(SESSIONS_DIR, `${id}.json`), out);
+  writePublicJson(SESSIONS_LATEST, out);
+  const summary = {
+    id,
+    savedAt: out.savedAt,
+    date: out.date || new Date(out.savedAt).toLocaleDateString('zh-CN'),
+    key: out.key || '',
+    mode: out.mode || '',
+    name: out.name || '',
+    result: out.result || '',
+    played: Number(out.played) || 0,
+    decisions: Number(out.decisions) || 0,
+    mistakes: Number(out.mistakes) || 0,
+    acc: Number(out.acc) || 0,
+    vpipPct: out.vpipPct ?? null,
+    pfrPct: out.pfrPct ?? null,
+    file: `${id}.json`,
+  };
+  const list = [summary, ...listSessionArchives().filter((x) => x && x.id !== id)].slice(0, 30);
+  writePublicJson(SESSIONS_INDEX, list);
+  return { id, summary };
 }
