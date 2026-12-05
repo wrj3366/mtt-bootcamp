@@ -2409,13 +2409,43 @@ function botRule(p){
   if(H.street===0){
     const kind=preflopKind(p);
     if(G.mode==='cash'&&kind!=='shove')return botCashPre(p,st,key,R);
+    const limpers=H.pfRaises===0?limpersFor(p):0,isEarlyPos=['UTG','UTG+1','UTG+2','LJ','HJ'].includes(p.pos);
     const stealSpot=(phase()!=='early'||G.lvl>=2)&&['CO','BTN','SB'].includes(p.pos);
     const stealMul=!stealSpot?1:p.style==='lag'?1.25:p.style==='reg'?1.12:1;
     const sPush=(p.style==='lag'&&['BTN','SB'].includes(p.pos))?1.15:1;
     const callers=tablePlayers().filter(q=>q!==p&&q!==H.lastAgg&&q.pf==='call'&&!q.folded).length;
+    const tryMttLimpOrIso=()=>{
+      if(toCall>0&&limpers===0&&isEarlyPos&&eff>=8&&pct<=6){
+        const trapP=p.style==='tight'?0.12:p.style==='station'?0.10:p.style==='lag'?0.08:0;
+        if(R<trapP)return {type:'call'};
+      }
+      if(limpers>0){
+        if(toCall===0){
+          if(pct<=12*st.range)return eff<=16?{type:'allin'}:raiseTo(H.bb*(4+limpers));
+          return {type:'check'};
+        }
+        if(eff<=16){
+          const isoAllin=Math.min(42,pushPct(PUSH[p.pos]?p.pos:'SB',eff)*0.9*st.range*(p.style==='lag'?1.15:1));
+          if(pct<=isoAllin)return {type:'allin'};
+          if(p.style==='station'&&pctO<=55&&R<0.65)return {type:'call'};
+          return {type:'fold'};
+        }
+        const isoOp=(OPEN[p.pos]||40)*st.range*0.82;
+        if(pctO<=isoOp)return raiseTo(H.bb*((G.S&&G.S.sticky?4:3)+limpers));
+        if((p.style==='station'||(isTchSpec(key)&&!isEarlyPos))&&pctO<=(G.S&&G.S.sticky?65:52)&&R<(p.style==='station'?0.72:0.35))return {type:'call'};
+        return {type:'fold'};
+      }
+      if(limpers===0&&toCall>0&&p.style==='station'&&eff>8&&pct>9&&pctO<=(G.S&&G.S.sticky?58:45)&&R<(G.S&&G.S.sticky?0.58:0.38))return {type:'call'};
+      return null;
+    };
+    if(kind==='raise'&&p.pf==='call'){
+      if(pct<=4.5)return eff<=28?{type:'allin'}:raiseTo(H.curBet*3);
+      if(pct<=14&&toCall<=p.stack*0.25)return {type:'call'};
+    }
     if(G.S&&G.S.tch&&kind!=='shove'){
       const wild=p.style==='lag'||p.style==='station';
       if(kind==='open'){
+        const preAct=tryMttLimpOrIso();if(preAct)return preAct;
         if(toCall===0)return R<st.aggr*.3&&pctO<=30?raiseTo(H.bb*(G.lvl<=1?5:3)):{type:'check'};
         if(eff<=15)return pct<=pushPct(PUSH[p.pos]?p.pos:'SB',eff)*st.range*sPush?{type:'allin'}:{type:'fold'};
         if(G.lvl<=1){
@@ -2474,6 +2504,7 @@ function botRule(p){
       }
     }
     if(kind==='open'){
+      const preAct=tryMttLimpOrIso();if(preAct)return preAct;
       if(toCall===0)return R<st.aggr*.3&&pctO<=30?raiseTo(H.bb*3):{type:'check'};
       if(eff<=15)return pct<=pushPct(PUSH[p.pos]?p.pos:'SB',eff)*st.range*sPush?{type:'allin'}:{type:'fold'};
       const op=Math.min(p.style==='lag'&&['BTN','SB'].includes(p.pos)?72:100,(OPEN[p.pos]||40)*st.range*stealMul);
@@ -2512,6 +2543,7 @@ function botRule(p){
   let eq=equity(p.cards,H.board,toCall>0&&p.style!=='station'?strongRange(vr,H.board,betKeep(toCall,pot,v&&v.allin)):vr,120);eq=Math.pow(eq,Math.max(1,opps.length*.8));
   const max=p.stack+p.bet,bet=x=>{const to=Math.max(H.bb,Math.round(x));return to>=max*.85?{type:'allin'}:raiseTo(to)};
   if(toCall===0){
+    if(H.street===1&&eq>.82&&R<(p.style==='station'?0.45:0.25))return {type:'check'};
     if(eq>.72)return bet(pot*(H.street===3?.75:.6));
     if(H.street===1&&p===H.pfr&&bi.sc>=0&&R<(p.style==='lag'?.8:p.style==='reg'?.68:p.style==='tight'?.45:.25))return bet(pot*.33);
     if(eq>.58&&R<st.aggr)return bet(pot*.45);
@@ -2527,6 +2559,8 @@ function botRule(p){
     return {type:'check'};
   }
   const need=toCall/(pot+toCall),adj=eq+(H.street<3&&(dr.fd||dr.oesd)?.06:0);
+  if(H.street===2&&eq>.78&&H.raises===1&&R<(p.style==='station'?0.55:0.4))return bet(H.curBet*(p.style==='station'?2:2.4));
+  if(H.street===2&&toCall<=pot*.38&&(p.style==='station'||(G.S&&G.S.sticky&&p.style==='lag'))&&(eq>=.22||dr.fd||dr.oesd||dr.gs))return {type:'call'};
   if(adj>.8&&R<.55)return bet(H.curBet*2.8);
   if(H.street<3&&H.raises===1&&(dr.fd||dr.oesd)&&p.stack>toCall*2.5&&R<(p.style==='lag'?.35:p.style==='reg'?.18:0))return bet(H.curBet*(p.style==='lag'?2.8:2.6));
   if(H.street===3&&H.raises===1&&p.style==='lag'&&(dr.missedFd||dr.missedSd)&&toCall<=pot*.45&&p.stack>toCall*3&&R<.14)return bet(H.curBet*2.8);
@@ -2548,9 +2582,40 @@ function coach(p){
   const C={ok:{},rec:'fold',why:'',cat:'',num:''};
   const set=(rec,ok)=>{C.rec=rec;C.ok=ok};
   if(H.street===0){
-    const kind=preflopKind(p),tch=!!(G.S&&G.S.tch);
+    const kind=preflopKind(p),tch=!!(G.S&&G.S.tch),limpers=H.pfRaises===0?limpersFor(p):0;
     if(G.mode==='cash'&&kind!=='shove')return coachCashPre(p,C,set);
     if(kind==='open'){
+      if(limpers>0){
+        if(toCall===0){
+          C.cat='大盲面对平跟';
+          const isoThr=eff<=16?24:14;
+          if(pctO<=isoThr){
+            if(eff<=15){set('allin',{allin:'ok',check:'mid'});C.why=`前面有 ${limpers} 人平跟，你在大盲有 ${eff.toFixed(1)} BB 拿 ${key}（前 ${pctO.toFixed(0)}%），底池已经有 ${(2.5+limpers).toFixed(1)} BB 死钱，直接全下隔离收割，别免费放他们看翻牌！`}
+            else{set('raise',{raise:'ok',check:'mid'});C.why=`前面有 ${limpers} 人平跟，你在大盲拿 ${key}（前 ${pctO.toFixed(0)}%），处于领先范围，建议直接加注到 ${4+limpers} BB 隔离拿价值，不要白看翻牌。`}
+          }else{
+            set('check',{check:'ok',raise:'no',allin:'no'});
+            C.why=`前面有 ${limpers} 人平跟，大盲拿 ${key} 免费过牌看翻牌最舒服，不需要拿边缘牌主动做大底池。`;
+          }
+          return C;
+        }
+        if(eff<=18){
+          C.cat='面对平跟全下隔离';
+          const deadBB=(2.5+limpers).toFixed(1);
+          const isoP=Math.max(14,Math.min(38,(eff<=12?32:24)-(limpers-1)*3+(['BTN','CO','SB'].includes(pos)?5:0)));
+          C.why=`前面 ${limpers} 人平跟（Limp），底池已躺着约 ${deadBB} BB 死钱！你现在还有 ${eff.toFixed(1)} BB 威慑力，在 ${pos} 位推荐用前 ${isoP.toFixed(0)}% 范围（任意 Ax、中小对子、同花大牌）直接全下隔离收割死钱；${key} 排在前 ${pctO.toFixed(0)}%。千万别跟着平跟或干等到 6 BB 失去弃牌率。`;
+          if(pctO<=isoP-2)set('allin',{allin:'ok',fold:'no',call:'no'});
+          else if(pctO<=isoP+3)set('allin',{allin:'ok',fold:'ok',call:'no'});
+          else set('fold',{fold:'ok',call:isTchSpec(key)?'mid':'no',allin:'no'});
+          return C;
+        }
+        C.cat='面对平跟隔离加注';
+        const sz=(tch&&G.S.sticky?4:3)+limpers,isoOp=Math.max(12,Math.round((OPEN[pos]||40)*0.8)),canOver=!['UTG','UTG+1','UTG+2'].includes(pos)&&isTchSpec(key);
+        C.why=`前面已有 ${limpers} 人平跟进池，${key} 在开池排序里前 ${pctO.toFixed(0)}%。在 ${pos} 位用前 ${isoOp}% 强牌加注到 ${sz} BB 隔离单挑${canOver?'；这种投机牌也可以跟着平跟买隐含赔率':''}，杂牌直接弃掉。`;
+        if(pctO<=isoOp)set('raise',{raise:'ok',call:canOver?'mid':'no'});
+        else if(canOver)set('call',{call:'ok',fold:'ok',raise:'no'});
+        else set('fold',{fold:'ok',call:'no',allin:'no'});
+        return C;
+      }
       if(toCall===0){C.cat='翻牌前';set('check',{check:'ok',raise:'mid',allin:'no'});C.why='没人加注，你在大盲可以免费看翻牌。';return C}
       if(eff<=15){
         C.cat='推弃';const pp=pushPct(PUSH[pos]?pos:'SB',eff);
@@ -2586,8 +2651,11 @@ function coach(p){
     const agg=H.lastAgg,ap=agg?agg.pos:'CO';C.cat='面对加注';
     if(kind==='raise'){
       if(eff<=25){
-        const rp=reshovePct(RESHOVE[ap]?ap:'CO',eff),bbDef=pos==='BB'&&eff>15&&pct<=30&&toCall<=H.bb*1.6;
-        C.why=`${ap} 开池加注。你有 ${eff.toFixed(1)} BB，面对 ${ap} 开池推荐用前 ${rp.toFixed(0)}% 的牌 3bet 全下；${key} 排在前 ${pct.toFixed(0)}%。这个筹码深度平跟会让你在翻牌后很被动${pos==='BB'?'，大盲位筹码在 15 BB 以上时可以用部分牌防守跟注':''}。`;
+        const ast=agg?agg.style:'reg',looseSteal=ast==='lag'&&['HJ','CO','BTN','SB'].includes(ap)&&H.curBet<=H.bb*3,blocker=/^[AK]/.test(key);
+        const rp=Math.min(40,reshovePct(RESHOVE[ap]?ap:'CO',eff)*(looseSteal?1.25:1)+(looseSteal&&blocker?4:0)),bbDef=pos==='BB'&&eff>15&&pct<=30&&toCall<=H.bb*1.6;
+        C.why=looseSteal
+          ?`松凶对手在 ${ap} 位用 ${fBB(H.curBet)} 宽范围抢盲，底池死钱可观。你有 ${eff.toFixed(1)} BB（正处强威慑窗口），面对他的偷盲范围可把 3bet 全下反推放宽到前 ${rp.toFixed(0)}%${blocker?'，尤其你手里还带 A/K 阻断牌压制了对手大牌组合':''}；${key} 排在前 ${pct.toFixed(0)}%，别干等掉到 6 BB 失去弃牌率${pos==='BB'?'，大盲超过 15 BB 也可用部分牌防守跟注':''}。`
+          :`${ap} 开池加注。你有 ${eff.toFixed(1)} BB，面对 ${ap} 开池推荐用前 ${rp.toFixed(0)}% 的牌 3bet 全下；${key} 排在前 ${pct.toFixed(0)}%。这个筹码深度平跟会让你在翻牌后很被动${pos==='BB'?'，大盲位筹码在 15 BB 以上时可以用部分牌防守跟注':''}。`;
         if(pct<=rp-1.5)set('allin',{allin:'ok',call:bbDef?'mid':'no'});else if(pct<=rp+1.5)set('allin',{allin:'ok',fold:'ok',call:bbDef?'mid':'no'});
         else if(bbDef)set('call',{call:'ok',fold:'mid'});else set('fold',{fold:'ok'});
         return C;
@@ -2648,6 +2716,14 @@ function coach(p){
   if(toCall>0){
     const need=toCall/(pot+toCall),adj=eq;
     C.num=`对手下注说明他的牌偏强，按他范围里较强的那部分估算，你的胜率约 ${(eq*100).toFixed(0)}%${opps.length>1?`（已考虑 ${opps.length} 个对手）`:''}；跟注 ${fBB(toCall)}、底池 ${fBB(pot)}，需要 ${(need*100).toFixed(0)}% 的胜率。`;
+    if(p.stack>toCall&&(p.stack-toCall)<=H.bb*3){
+      C.cat='短码套池防呆';
+      const remBB=((p.stack-toCall)/H.bb).toFixed(1);
+      if(adj>=need-.02){set('allin',{allin:'ok',call:'mid',fold:'no'});C.why=C.num+` 注意：跟注完后手只剩 ${remBB} BB，已经彻底套池！不要平跟留 2 BB 进下一条街被动挨打，这里直接全下打光收完价值并防免费牌。`}
+      else if(adj<need-.05){set('fold',{fold:'ok',allin:'no',call:'no'});C.why=C.num+` 注意：如果跟注这一枪，你后手就只剩 ${remBB} BB 被彻底绑死！胜率明显不够底池赔率时，赶紧保留这最后筹码弃牌活命。`}
+      else{set('allin',{allin:'ok',fold:'ok',call:'no'});C.why=C.num+` 跟注完只剩 ${remBB} BB 几乎零操作空间，要么直接全下拼光、要么保命弃牌，切忌平跟留 2 BB。`}
+      return C;
+    }
     if(adj>=need+.05){set(eq>.85?'raise':'call',{call:'ok',raise:eq>.75?'ok':'mid',allin:eq>.8?'mid':'no'});C.why=C.num+' 胜率足够，应该继续。'}
     else if(adj<=need-.05){set('fold',{fold:'ok',call:'no'});C.why=C.num+' 胜率不够底池赔率，跟注长期亏钱。'}
     else{set('call',{call:'ok',fold:'ok'});C.why=C.num+' 两者接近，跟或弃都可以。'}
@@ -2982,7 +3058,8 @@ const coachSys=()=>{
     const sc=(G.S&&G.S.startChips)||35000,bbN=Math.round(sc/Math.max(1,bbAmt()));
     const stg=bbN>=150?`当前 ${bbN} BB 属超深发育期，可利用 15 倍隐含赔率但要防被压踢脚`:bbN>=35?`当前 ${bbN} BB 属中盘紧凶收割期，少用边缘牌接大注`:`当前 ${bbN} BB 属中后期涨盲推弃期，注重主动偷盲与推弃`;
     const stickyTip=G.S.sticky?'；且本桌是超级黏池桌，开池 3 BB 会引来多人平跟，强牌需加大到 4.5–6 BB 隔离，多人低牌面未中无强听牌应过牌弃守':'';
-    return COACH_SYS+`\n补充背景：这是「${G.S.n}」（起始 ${fmt(sc)} 筹码，不可二次买入），目前处于 L${G.lvl+1}（${stg}${stickyTip}）。请紧扣当前筹码深度与不可二次买入规则讲解。`;
+    const realTip='；桌上可能出现前中位平跟（Limp）或偶发慢打埋伏，中短码 10–18 BB 时重点关注全下隔离死钱与针对松凶偷盲的阻断牌反推';
+    return COACH_SYS+`\n补充背景：这是「${G.S.n}」（起始 ${fmt(sc)} 筹码，不可二次买入），目前处于 L${G.lvl+1}（${stg}${stickyTip}${realTip}）。请紧扣当前筹码深度与不可二次买入规则讲解。`;
   }
   return COACH_SYS;
 };
@@ -3299,7 +3376,8 @@ function renderActions(){
   const canRaise=max>H.curBet&&p.stack>toCall;
   const pre=[];const pot=potNow();
   if(H.street===0&&H.pfRaises===0){
-    const arr=G.mode==='cash'?[2.5,3,4]:(G.S&&G.S.tch?(G.S.sticky&&effBB(p)>30?[4,5,6]:G.lvl<=0?[4,6,8]:G.lvl===1?[3,4,6]:[2.2,2.5,3]):[2.2,2.5,3]);
+    const lp=limpersFor(p),base=(G.S&&G.S.sticky)?4:3;
+    const arr=lp>0?[base+lp,base+lp+1,base+lp+2]:(G.mode==='cash'?[2.5,3,4]:(G.S&&G.S.tch?(G.S.sticky&&effBB(p)>30?[4,5,6]:G.lvl<=0?[4,6,8]:G.lvl===1?[3,4,6]:[2.2,2.5,3]):[2.2,2.5,3]));
     arr.forEach(x=>pre.push([`${x} BB`,x*bb]));
   }
   else if(H.street===0)[3,4].forEach(x=>pre.push([`${x} 倍`,H.curBet*x]));
