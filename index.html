@@ -237,7 +237,46 @@ textarea{font-family:var(--f-body);font-weight:400;resize:vertical;min-height:70
 details.table summary{cursor:pointer}
 .resume{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap;margin-top:12px;padding:12px 14px;border:1px solid var(--brass-deep);border-radius:12px;background:rgba(214,166,74,.08)}
 code{font-family:var(--f-mono);font-size:.92em;background:#0a2219;padding:1px 5px;border-radius:4px}
-@media (max-width:560px){.simtable{aspect-ratio:auto;height:430px;min-height:0}.sim-oval{inset:10% 6%}.pseat{min-width:62px;padding:3px 5px;font-size:11px}.sim-center .card.sm{width:32px;height:46px}.sim-center .card.sm .r{font-size:13px}.sim-center .card.sm .s{font-size:14px}}
+html,body{overflow-x:hidden}
+button,select,input{touch-action:manipulation}
+#raiseRng{height:30px;cursor:pointer}
+#raiseRng::-webkit-slider-thumb{width:22px;height:22px;border-radius:50%}
+#raiseRng::-moz-range-thumb{width:22px;height:22px;border-radius:50%}
+@media (max-width:600px){
+  .wrap{padding-block:12px 44px}
+  header.hero{padding-bottom:12px;gap:10px}
+  h1{font-size:26px}
+  .lede{font-size:13px;margin-top:6px}
+  nav.tabs{margin:12px 0 12px;scrollbar-width:none}
+  nav.tabs::-webkit-scrollbar{display:none}
+  nav.tabs button{padding:7px 12px;font-size:13px}
+  .table{padding:12px;border-radius:14px}
+  input[type=number],input[type=text],input[type=password],select,textarea{font-size:16px;min-height:40px}
+  #tchCard .row,#mttCard .row,#cashCard .row{gap:8px}
+  #tchCard label.f,#mttCard label.f,#cashCard label.f{flex:1 1 calc(50% - 6px);min-width:130px}
+  #tchStart,#mttStart,#cashStart{width:100%;margin-top:4px}
+  .trackbar{grid-template-columns:1fr}
+  .aiask{flex-wrap:wrap}
+  .aiask input{flex:1 1 100%}
+  .kv{flex-wrap:wrap;gap:6px}
+  .simtable{aspect-ratio:auto;height:395px;min-height:0;overflow:hidden}
+  .sim-oval{inset:11% 8%;border-width:6px}
+  .pseat{min-width:52px;max-width:74px;padding:2px 4px;font-size:10px;border-radius:8px}
+  .pseat.me{max-width:96px;padding:3px 6px}
+  .pname{max-width:3.8em}
+  .psty{font-size:9px}
+  .card.xs{width:19px;height:27px;padding:1px 2px}.card.xs .r{font-size:9.5px}.card.xs .s{font-size:10px}
+  .pseat.me .card.sm{width:34px;height:48px;padding:2px 4px}.pseat.me .card.sm .r{font-size:14px}.pseat.me .card.sm .s{font-size:15px}
+  .sim-center{top:46%;gap:4px}.sim-center .cards{gap:2px}.sim-center .card.sm{width:30px;height:43px;padding:2px 3px}.sim-center .card.sm .r{font-size:12px}.sim-center .card.sm .s{font-size:13px}
+  .pot{font-size:13px}.pbet{font-size:10px;padding:1px 5px}.dbtn{width:16px;height:16px;font-size:9.5px}
+  #actBar{padding:10px 10px 12px}
+  #actBar>.row:first-child{gap:6px}
+  #actBar [data-a]{flex:1 1 calc(50% - 6px);min-height:44px;padding:10px 8px;font-size:14px}
+  #actBar #hintBtn{flex:1 1 100%;min-height:36px;padding:6px 10px}
+  #actBar .raisebox .row{gap:5px}
+  #actBar [data-to]{flex:1 1 0;min-width:58px;min-height:36px;padding:6px 4px;font-size:12px}
+  #actBar #raiseRng{height:34px}
+}
 .trackbar{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:16px}
 .trackbar button{display:grid;gap:2px;text-align:left;background:rgba(4,22,15,.45);border:1px solid var(--felt-line);border-radius:14px;padding:12px 16px;color:var(--muted);font:400 13px var(--f-body);cursor:pointer;transition:border-color .15s}
 .trackbar button:hover{border-color:var(--brass-deep)}
@@ -2144,6 +2183,7 @@ function openSimPlay(){
   $('simPick').hidden=true;$('simEnd').hidden=true;$('simPlay').hidden=false;$('simLog').innerHTML='';
   $('coachBox').innerHTML='<div class="note">每次轮到你行动，系统都会判断你的选择，并在这里给出理由。</div>';
   if($('copyHandBtn'))$('copyHandBtn').onclick=()=>copyFullHand();
+  if(window.innerWidth<=640)requestAnimationFrame(()=>$('simPlay').scrollIntoView({behavior:'smooth',block:'start'}));
 }
 function startSim(key,cfg){
   const S=key==='cash'?cashScn(cfg):key==='tch'?tchScn(cfg):cfg?tourneyScn(cfg):SCN[key],N=S.N||9,bb=S.cash?CASH_BB:lvAt(S.lvl,S)[1];
@@ -3314,9 +3354,10 @@ function renderSimHistory(){
 function renderSim(){
   if(!G||!H)return;
   const T=$('simTable');T.innerHTML='<div class="sim-oval"></div>';
+  const narrow=window.innerWidth<=600,rx=narrow?38.5:44,ry=narrow?39.5:41,betK=narrow?.46:.42;
   for(let s=0;s<G.N;s++){
     const p=G.seats[s];if(!p)continue;
-    const ang=Math.PI/2+(s-SIM_HERO)*2*Math.PI/G.N,x=50+44*Math.cos(ang),y=50+41*Math.sin(ang);
+    const ang=Math.PI/2+(s-SIM_HERO)*2*Math.PI/G.N,x=50+rx*Math.cos(ang),y=50+ry*Math.sin(ang);
     const el=document.createElement('div');
     el.className='pseat'+(p.isHero?' me':'')+(p.folded?' fold':'')+(H.actor===p?' act':'')+(p.thinking?' think':'');
     el.style.left=x+'%';el.style.top=y+'%';
@@ -3326,14 +3367,16 @@ function renderSim(){
     const pc=el.querySelector('.pcards');
     if(p.cards&&!p.folded)p.cards.forEach(c=>{const ce=cardEl(show?c:null,{sm:true,back:!show});ce.classList.add(p.isHero?'hero':'xs');pc.appendChild(ce)});
     T.appendChild(el);
-    if(p.bet>0){const b=document.createElement('div');b.className='pbet mono';b.style.left=(x+(50-x)*.42)+'%';b.style.top=(y+(50-y)*.42)+'%';b.textContent=fBB(p.bet);T.appendChild(b)}
-    if(s===G.btn){const d=document.createElement('div');d.className='dbtn';d.textContent='D';d.style.left=(x+(50-x)*.24+4)+'%';d.style.top=(y+(50-y)*.24-4)+'%';T.appendChild(d)}
+    if(p.bet>0){const b=document.createElement('div');b.className='pbet mono';b.style.left=(x+(50-x)*betK)+'%';b.style.top=(y+(50-y)*betK)+'%';b.textContent=fBB(p.bet);T.appendChild(b)}
+    if(s===G.btn){const d=document.createElement('div');d.className='dbtn';d.textContent='D';d.style.left=(x+(50-x)*(narrow?.28:.24)+3.5)+'%';d.style.top=(y+(50-y)*(narrow?.28:.24)-3.5)+'%';T.appendChild(d)}
   }
   const c=document.createElement('div');c.className='sim-center';
   const bd=document.createElement('div');bd.className='cards';for(let i=0;i<5;i++)bd.appendChild(cardEl(H.board[i]||null,{sm:true}));
   c.appendChild(bd);const pt=document.createElement('div');pt.className='pot';pt.textContent=`底池 ${fBB(potNow())}`;c.appendChild(pt);T.appendChild(c);
   renderSimStatus();renderActions();
 }
+let simResizeTimer=null;
+window.addEventListener('resize',()=>{if(!G||!H||$('simPlay').hidden)return;clearTimeout(simResizeTimer);simResizeTimer=setTimeout(()=>renderSim(),150)});
 function rankText(){
   const hero=G.seats[SIM_HERO],chips=hero.stack+hero.total;
   if(G.field===tablePlayers().length)return `第 ${1+tablePlayers().filter(q=>q!==hero&&q.stack+q.total>chips).length} / ${G.field}`;
