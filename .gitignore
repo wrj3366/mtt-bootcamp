@@ -1,3 +1,5 @@
 .DS_Store
 .mtt-live-spot.json
 .mtt-sessions/
+node_modules
+miniprogram/project.private.config.json
