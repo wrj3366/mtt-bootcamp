@@ -366,6 +366,7 @@ footer{margin-top:36px;color:var(--muted);font-size:12.5px;border-top:1px solid 
         <div class="table" id="coachBox"></div>
         <div class="table" id="simStatus"></div>
         <div class="table"><div class="row" style="justify-content:space-between;margin-bottom:6px"><span class="note">本手记录</span><button class="btn ghost sm" id="copyHandBtn" style="padding:4px 10px;font-size:12px">复制整手问财哥</button></div><div class="log" id="simLog"></div></div>
+        <details class="table" id="liveHandListWrap"><summary class="note" id="liveHandListSum" style="cursor:pointer">本场已记录手牌（0 手）</summary><div id="liveHandList" style="margin-top:8px;display:grid;gap:6px;max-height:260px;overflow:auto"></div></details>
       </div>
     </div>
   </div>
@@ -2208,6 +2209,7 @@ function openSimPlay(){
   $('simPick').hidden=true;$('simEnd').hidden=true;$('simPlay').hidden=false;$('simLog').innerHTML='';
   $('coachBox').innerHTML='<div class="note">每次轮到你行动，系统都会判断你的选择，并在这里给出理由。</div>';
   if($('copyHandBtn'))$('copyHandBtn').onclick=()=>copyFullHand();
+  renderLiveHandList();
   if(window.innerWidth<=640)requestAnimationFrame(()=>$('simPlay').scrollIntoView({behavior:'smooth',block:'start'}));
 }
 function startSim(key,cfg){
@@ -2233,7 +2235,7 @@ function saveTourney(){
   if(G.ended){ls.set(K,null);return}
   const n=G.decisions.length;
   ls.set(K,{v:1,key:G.key,cfg:G.cfg,lvl:G.lvl,lvlHands:G.lvlHands||0,played:G.played,field:G.field,btn:G.btn,total:G.total,flags:G.flags,names:G.names,ni:G.ni,buyin:G.buyin,cs:G.cs,rebuys:G.rebuys,
-    vpipH:G.vpipH||0,pfrH:G.pfrH||0,startedAt:G.startedAt||Date.now(),handLog:(G.handLog||[]).slice(-250),
+    vpipH:G.vpipH||0,pfrH:G.pfrH||0,startedAt:G.startedAt||Date.now(),handLog:(G.handLog||[]).slice(-600),
     seats:G.seats.map(q=>q&&{name:q.name,style:q.style,stack:q.stack,isHero:q.isHero}),
     decisions:G.decisions.map((d,i)=>i<n-60&&d.res!=='no'?Object.assign({},d,{ctx:''}):d),saved:Date.now()});
 }
@@ -2329,6 +2331,7 @@ async function playHand(){
     }))
   });
   G.lastHandNo=H.no;G.lastHandText=buildFullHandText();
+  renderLiveHandList();
   syncLiveSpot({kind:'hand_full',mode:G.mode,title:`第 ${H.no} 手 · 整手复盘（${G.S.n}）`,handNo:H.no,street:'本手结束',spotText:G.lastHandText,heroAction:null,recommended:null,verdict:null,coachWhy:null,recentDecisions:recentSimDecisions()});
 }
 function firstAfter(s){for(let k=1;k<=G.N;k++){const i=(s+k)%G.N,p=G.seats[i];if(p&&p.cards&&!p.folded)return i}return s}
@@ -3185,6 +3188,20 @@ async function aiOpponent(p){
   if(a==='raise'||a==='bet'){const to=Math.round(+j.amount||minTo);return to>=max?{type:'allin'}:{type:'raise',to:Math.max(minTo,to)}}
   throw new Error('动作无法识别');
 }
+const isPremiumCards=s=>/^(A. A|K. K|Q. Q|J. J|10. 10|A. K|K. A|A. Q|Q. A|A. J|J. A|K. Q|Q. K)/.test(s||'');
+function extractValueHands(hands){
+  return (hands||[]).map(h=>{
+    const prem=isPremiumCards(h.cards),post=!!h.board&&(h.vpip||h.pfr),d=h.deltaBB||0;
+    if(!prem&&!post)return null;
+    let score=0;
+    if(prem&&!h.allin&&d<15)score=300+(15-Math.max(-20,d));
+    else if(post&&!h.allin)score=150+Math.min(40,h.potBB||0)+(prem?50:0);
+    else if(prem)score=80+Math.min(40,Math.abs(d));
+    else score=40;
+    return {h,score};
+  }).filter(Boolean).sort((a,b)=>b.score-a.score||a.h.no-b.h.no).slice(0,12).map(x=>x.h);
+}
+const FULL_REVIEW_Q='请结合我整场全部手牌记录做一次系统复盘：1）重点检查强牌（如 AA/KK/QQ/AK/AQ 及翻后顶对/强牌）有没有漏拿价值或下注尺寸偏大吓跑对手；2）指出翻后控池、面对反主动下注、偷盲和错题里可以处理得更好的具体手号；3）总结 2-3 个核心改进点。';
 function buildSessionArchive(){
   const d=G.decisions,good=d.filter(x=>x.res!=='no').length,acc=d.length?Math.round(good/d.length*100):0,mis=d.filter(x=>x.res==='no');
   const hands=G.handLog||[];
@@ -3193,6 +3210,8 @@ function buildSessionArchive(){
   const byCat={};d.forEach(x=>{const c=x.coach.cat;byCat[c]=byCat[c]||{n:0,bad:0};byCat[c].n++;if(x.res==='no')byCat[c].bad++});
   const handMap=new Map(hands.map(h=>[h.no,h]));
   const bigHands=hands.slice().sort((a,b)=>((b.no===G.played?1e5:0)+(b.allin?200:0)+Math.abs(b.deltaBB||0))-((a.no===G.played?1e5:0)+(a.allin?200:0)+Math.abs(a.deltaBB||0))).slice(0,10);
+  const valueHands=extractValueHands(hands);
+  const playedHands=hands.filter(h=>h.vpip||h.pfr||h.board||isPremiumCards(h.cards));
   const mistakesDetail=mis.map(x=>({
     hand:x.hand,street:STREET_CN[x.street],cards:x.cards.map(cardTxt).join(' '),
     board:x.board.map(cardTxt).join(' '),action:ACT_CN[x.type],rec:ACT_CN[x.coach.rec],
@@ -3202,22 +3221,32 @@ function buildSessionArchive(){
     key:G.key,mode:G.mode,name:G.S.n,desc:G.S.desc,cfg:G.cfg||null,
     date:new Date().toLocaleDateString('zh-CN'),startedAt:G.startedAt||Date.now(),endedAt:Date.now(),
     result:resultText(),played:G.played,decisions:d.length,mistakes:mis.length,acc,vpipPct,pfrPct,
-    byCat,bigHands,mistakesDetail,hands
+    byCat,bigHands,valueHands,playedHands,mistakesDetail,hands
   };
 }
 function formatArchiveForReview(arc){
   if(!arc)return '';
+  const hands=arc.hands||[];
+  const valueList=arc.valueHands||extractValueHands(hands);
+  const playedList=arc.playedHands||hands.filter(h=>h.vpip||h.pfr||h.board||isPremiumCards(h.cards));
+  const valueSet=new Set(valueList.map(h=>h.no)),playedSet=new Set(playedList.map(h=>h.no));
   const catTxt=Object.entries(arc.byCat||{}).map(([k,v])=>`${k} ${v.n} 次，错 ${v.bad} 次`).join('；')||'无';
-  const bigTxt=(arc.bigHands||[]).slice(0,5).map(h=>`【第 ${h.no} 手 · L${h.lvl||1} · ${h.pos||''} ${h.cards||''}${h.board?' | '+h.board:''} · 盈亏 ${h.deltaBB>=0?'+':''}${h.deltaBB} BB · 底池 ${h.potBB} BB】\n${(h.acts||[]).join('\n')}`).join('\n\n');
-  const misTxt=(arc.mistakesDetail||[]).slice(0,15).map((x,i)=>`${i+1}. 第 ${x.hand} 手${x.street}，手牌 ${x.cards}${x.board?'，公共牌 '+x.board:''}：选择${x.action}，推荐${x.rec}。理由：${x.why}${x.acts&&x.acts.length?`\n   关键行动：${x.acts.slice(1).join(' → ')}`:''}`).join('\n')||'（没有明显错误）';
-  return `场景：${arc.name}（${arc.desc||''}）\n结果：${arc.result}\n已打 ${arc.played} 手 · VPIP ${arc.vpipPct??0}% · PFR ${arc.pfrPct??0}%\n共 ${arc.decisions} 次决策，正确率 ${arc.acc}%，错误 ${arc.mistakes} 次。\n分类统计：${catTxt}${bigTxt?`\n\n关键大底池 / 淘汰手：\n${bigTxt}`:''}\n\n错误明细：\n${misTxt}`;
+  const fmtHandFull=h=>`【第 ${h.no} 手 · L${h.lvl||1} · ${h.pos||''} ${h.cards||''}${h.board?' | '+h.board:''} · 盈亏 ${h.deltaBB>=0?'+':''}${h.deltaBB} BB · 底池 ${h.potBB} BB】\n${(h.acts||[]).join('\n')}`;
+  const valTxt=valueList.map(fmtHandFull).join('\n\n');
+  const bigFiltered=(arc.bigHands||[]).filter(h=>!valueSet.has(h.no)).slice(0,6);
+  const bigList=bigFiltered.length?bigFiltered:(arc.bigHands||[]).slice(0,5);
+  const bigTxt=bigList.map(fmtHandFull).join('\n\n');
+  const misTxt=(arc.mistakesDetail||[]).map((x,i)=>`${i+1}. 第 ${x.hand} 手${x.street}，手牌 ${x.cards}${x.board?'，公共牌 '+x.board:''}：选择${x.action}，推荐${x.rec}。理由：${x.why}${x.acts&&x.acts.length?`\n   关键行动：${x.acts.slice(1).join(' → ')}`:''}`).join('\n')||'（没有明显错误）';
+  const playedTxt=playedList.map(h=>`第 ${h.no} 手 [L${h.lvl||1}, ${h.pos||''} ${h.cards||''}${h.board?' | '+h.board:''} · ${h.deltaBB>=0?'+':''}${h.deltaBB} BB · 池 ${h.potBB} BB]：${(h.acts||[]).slice(1).join(' → ')}`).join('\n');
+  const foldTxt=hands.filter(h=>!playedSet.has(h.no)).map(h=>`#${h.no} L${h.lvl||1} ${h.pos||''} ${h.cards||''}`).join('，');
+  return `场景：${arc.name}（${arc.desc||''}）\n结果：${arc.result}\n已打 ${arc.played} 手（已完整记录 ${hands.length} 手）· VPIP ${arc.vpipPct??0}% · PFR ${arc.pfrPct??0}%\n共 ${arc.decisions} 次决策，正确率 ${arc.acc}%，错误 ${arc.mistakes} 次。\n分类统计：${catTxt}${valTxt?`\n\n强牌与潜在漏拿价值 / 翻后可优化重点（${valueList.length} 手）：\n${valTxt}`:''}${bigTxt?`\n\n关键大底池 / 淘汰手：\n${bigTxt}`:''}\n\n全部错题明细（${(arc.mistakesDetail||[]).length} 条）：\n${misTxt}${playedTxt?`\n\n全部入池与翻后手牌完整流水（${playedList.length} 手）：\n${playedTxt}`:''}${foldTxt?`\n\n其余翻前弃牌总览（${hands.length-playedList.length} 手）：${foldTxt}`:''}`;
 }
 function buildReviewSummary(arc){
   return formatArchiveForReview(arc||G.lastArchive||buildSessionArchive());
 }
 async function aiReview(el){
-  const msg=`${buildReviewSummary()}\n\n请做一次赛后复盘：指出最主要的 2 到 3 个问题和它们的共同原因，给出下一步练习建议${G.mode==='cash'?'（可以建议现金局课程里的练习：6 人桌开池、隔离平跟、面对开池、大盲防守、面对 3bet、翻牌牌面、隐含赔率、SPR、MDF、河牌价值与诈唬）':'（可以建议课程里的练习：推弃、开池、反推、翻牌牌面、ICM 跟注、底池赔率）'}。不超过 350 字。`;
-  aiThread(el,coachSys().replace('不超过 220 字','不超过 350 字'),msg,{wait:'财哥正在复盘这场比赛…',fail:'财哥复盘失败',max:900,timeout:65000,title:`赛后复盘 · ${G.S.n}`});
+  const msg=`${buildReviewSummary()}\n\n${FULL_REVIEW_Q} 不超过 650 字。`;
+  aiThread(el,coachSys().replace('不超过 220 字','不超过 650 字'),msg,{wait:'财哥正在复盘整场全部手牌…',fail:'财哥复盘失败',max:1600,timeout:65000,title:`赛后复盘 · ${G.S.n}`});
 }
 
 /* ---------- UI ---------- */
@@ -3281,13 +3310,86 @@ function renderScnPick(){
   });
   renderSimHistory();
 }
+function singleHandAskBtn(h,arcName){
+  const b=document.createElement('button');b.className='btn ghost sm';b.style.cssText='padding:3px 9px;font-size:12px';b.textContent='复制问财哥';
+  b.onclick=e=>{
+    e.preventDefault();e.stopPropagation();
+    const ctx=`${arcName?arcName+'\n':''}第 ${h.no} 手 · L${h.lvl||1}（${h.blinds||''}）· ${h.pos||''} ${h.cards||''}${h.board?' | 公共牌 '+h.board:''}\n盈亏：${h.deltaBB>=0?'+':''}${h.deltaBB} BB · 底池：${h.potBB||0} BB\n\n完整行动：\n${(h.acts||[]).join('\n')}`;
+    askCaigeLeft({title:`第 ${h.no} 手复盘 · ${h.pos||''} ${h.cards||''}`,contextText:ctx,question:'请分析这手牌各个街的下注尺寸、拿价值或弃牌处理有没有能做得更好的地方？'});
+  };
+  return b;
+}
+function renderLiveHandList(){
+  const wrap=$('liveHandListWrap'),sum=$('liveHandListSum'),box=$('liveHandList');
+  if(!wrap||!sum||!box)return;
+  const list=(G&&G.handLog)||[];
+  sum.textContent=`本场已记录手牌（${list.length} 手）`;
+  box.innerHTML='';
+  if(!list.length){box.innerHTML='<p class="note">打完第 1 手牌后这里会实时列出整场每一手记录。</p>';return}
+  list.slice().reverse().forEach(h=>{
+    const bad=(h.decisions||[]).some(d=>d.res==='no'),prem=isPremiumCards(h.cards);
+    const det=document.createElement('details');det.style.cssText='border:1px solid var(--felt-line);border-radius:8px;padding:6px 10px';
+    const s=document.createElement('summary');s.style.cssText='cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;font-size:12.5px';
+    const tags=(prem?'[强牌]':'')+(bad?'[错]':'');
+    const lbl=document.createElement('span');lbl.textContent=`#${h.no} L${h.lvl||1} ${h.pos||''} ${h.cards||''}${h.board?' | '+h.board:''} · ${h.deltaBB>=0?'+':''}${h.deltaBB} BB ${tags}`;
+    s.append(lbl,singleHandAskBtn(h,G&&G.S?G.S.n:''));
+    const pre=document.createElement('div');pre.className='log';pre.style.marginTop='6px';pre.textContent=(h.acts||[]).join('\n');
+    det.append(s,pre);box.appendChild(det);
+  });
+}
+function renderArchiveHandsSection(container,arc){
+  if(!container||!arc)return;
+  const hands=arc.hands||[],valueList=arc.valueHands||extractValueHands(hands),bigList=(arc.bigHands||[]).slice(0,8);
+  const addHandGroup=(list,heading,openFirst)=>{
+    if(!list||!list.length)return;
+    const h3=document.createElement('h3');h3.style.margin='14px 0 6px';h3.textContent=heading;container.appendChild(h3);
+    list.forEach((h,idx)=>{
+      const det=document.createElement('details');if(openFirst&&idx===0)det.open=true;
+      det.style.cssText='margin-bottom:6px;border:1px solid var(--felt-line);border-radius:10px;padding:8px 12px';
+      const sum=document.createElement('summary');sum.style.cssText='cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap';
+      const ttl=document.createElement('span');ttl.textContent=`第 ${h.no} 手 · L${h.lvl||1} · ${h.pos||''} ${h.cards||''}${h.board?' | '+h.board:''} · 盈亏 ${h.deltaBB>=0?'+':''}${h.deltaBB} BB · 底池 ${h.potBB||0} BB`;
+      sum.append(ttl,singleHandAskBtn(h,arc.name));
+      const pre=document.createElement('div');pre.className='log';pre.style.marginTop='8px';pre.textContent=(h.acts||[]).join('\n');
+      det.append(sum,pre);container.appendChild(det);
+    });
+  };
+  addHandGroup(valueList,`强牌拿价值 / 翻后可优化重点（${valueList.length} 手）`,false);
+  addHandGroup(bigList,`关键大底池 / 淘汰手（${bigList.length} 手）`,false);
+  if(hands.length){
+    const allH=document.createElement('h3');allH.style.margin='16px 0 6px';allH.textContent=`全部逐手记录（共 ${hands.length} 手，一手不漏）`;container.appendChild(allH);
+    const bar=document.createElement('div');bar.className='chips';bar.style.marginBottom='8px';
+    const playedCnt=hands.filter(h=>h.vpip||h.pfr||h.board||isPremiumCards(h.cards)).length;
+    const premCnt=hands.filter(h=>isPremiumCards(h.cards)).length;
+    const listWrap=document.createElement('div');listWrap.style.cssText='display:grid;gap:6px';
+    let mode='all';
+    const drawAll=()=>{
+      listWrap.innerHTML='';
+      const filtered=mode==='played'?hands.filter(h=>h.vpip||h.pfr||h.board||isPremiumCards(h.cards)):mode==='prem'?hands.filter(h=>isPremiumCards(h.cards)):hands;
+      filtered.forEach(h=>{
+        const det=document.createElement('details');det.style.cssText='border:1px solid var(--felt-line);border-radius:8px;padding:6px 10px';
+        const sum=document.createElement('summary');sum.style.cssText='cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:13px';
+        const tag=(isPremiumCards(h.cards)?'[强牌] ':'')+(h.vpip||h.pfr?'[入池] ':'');
+        const ttl=document.createElement('span');ttl.textContent=`#${h.no}（L${h.lvl||1} ${h.blinds||''}）${h.pos||''} ${h.cards||''}${h.board?' | '+h.board:''} · ${h.deltaBB>=0?'+':''}${h.deltaBB} BB ${tag}`;
+        sum.append(ttl,singleHandAskBtn(h,arc.name));
+        const pre=document.createElement('div');pre.className='log';pre.style.marginTop='6px';pre.textContent=(h.acts||[]).join('\n');
+        det.append(sum,pre);listWrap.appendChild(det);
+      });
+    };
+    [['all',`全部 (${hands.length})`],['played',`入池与翻后 (${playedCnt})`],['prem',`强牌 (${premCnt})`]].forEach(([k,l])=>{
+      const b=document.createElement('button');b.textContent=l;b.setAttribute('aria-pressed',String(k===mode));
+      b.onclick=()=>{mode=k;bar.querySelectorAll('button').forEach((x,i)=>x.setAttribute('aria-pressed',String(['all','played','prem'][i]===k)));drawAll()};
+      bar.appendChild(b);
+    });
+    drawAll();container.append(bar,listWrap);
+  }
+}
 function renderSessionDetail(box,arc){
   box.hidden=false;box.innerHTML='';
   const hdr=document.createElement('div');hdr.className='row';hdr.style.cssText='justify-content:space-between;margin-bottom:10px';
   const title=document.createElement('h3');title.textContent=`${arc.name} · ${arc.result}`;
   const acts=document.createElement('div');acts.className='row';acts.style.gap='6px';
   const cBtn=document.createElement('button');cBtn.className='btn gold sm';cBtn.textContent='复制整场问财哥';
-  cBtn.onclick=()=>askCaigeLeft({title:`整场统一复盘 · ${arc.name}`,contextText:formatArchiveForReview(arc),question:'请结合我整场的 VPIP/PFR、大底池关键手、错题共性与阶段策略，帮我做一次统一的赛后复盘并给出下一步训练重点。'});
+  cBtn.onclick=()=>askCaigeLeft({title:`整场统一复盘 · ${arc.name}`,contextText:formatArchiveForReview(arc),question:FULL_REVIEW_Q});
   const xBtn=document.createElement('button');xBtn.className='btn ghost sm';xBtn.textContent='收起';
   xBtn.onclick=()=>{box.hidden=true;box.innerHTML=''};
   acts.append(cBtn,xBtn);hdr.append(title,acts);box.appendChild(hdr);
@@ -3307,19 +3409,7 @@ function renderSessionDetail(box,arc){
     });
     box.appendChild(cw);
   }
-  const addHandDetails=(list,heading)=>{
-    if(!list||!list.length)return;
-    const h3=document.createElement('h3');h3.style.margin='14px 0 6px';h3.textContent=heading;box.appendChild(h3);
-    list.forEach(h=>{
-      const det=document.createElement('details');det.style.cssText='margin-bottom:6px;border:1px solid var(--felt-line);border-radius:10px;padding:8px 12px';
-      const sum=document.createElement('summary');sum.style.cursor='pointer';
-      sum.textContent=`第 ${h.no} 手 · L${h.lvl||1} · ${h.pos||''} ${h.cards||''}${h.board?' | '+h.board:''} · 盈亏 ${h.deltaBB>=0?'+':''}${h.deltaBB} BB`;
-      const pre=document.createElement('div');pre.className='log';pre.style.marginTop='8px';
-      pre.textContent=(h.acts||[]).join('\n');
-      det.append(sum,pre);box.appendChild(det);
-    });
-  };
-  addHandDetails((arc.bigHands||[]).slice(0,6),'关键大底池 / 淘汰手');
+  renderArchiveHandsSection(box,arc);
   const mis=arc.mistakesDetail||[];
   const mh=document.createElement('h3');mh.style.margin='14px 0 6px';mh.textContent=`错题回顾（${mis.length}）`;box.appendChild(mh);
   if(!mis.length){const p=document.createElement('p');p.className='note';p.textContent='这一场没有明显错误。';box.appendChild(p)}
@@ -3332,18 +3422,6 @@ function renderSessionDetail(box,arc){
     const note=document.createElement('p');note.className='note';note.textContent=x.why;
     top.append(sp,btn);el.append(top,note);box.appendChild(el);
   });
-  if((arc.hands||[]).length){
-    const allDet=document.createElement('details');allDet.style.marginTop='10px';
-    const allSum=document.createElement('summary');allSum.style.cursor='pointer';allSum.className='note';
-    allSum.textContent=`展开全部逐手记录（共 ${arc.hands.length} 手）`;
-    allDet.appendChild(allSum);
-    arc.hands.forEach(h=>{
-      const d=document.createElement('div');d.className='note';d.style.cssText='margin-top:6px;padding-top:6px;border-top:1px dashed var(--felt-line);white-space:pre-wrap';
-      d.textContent=`第 ${h.no} 手（L${h.lvl||1} ${h.blinds||''}）${h.pos||''} ${h.cards||''}${h.board?' | '+h.board:''} · 盈亏 ${h.deltaBB>=0?'+':''}${h.deltaBB} BB\n${(h.acts||[]).slice(1).join(' / ')}`;
-      allDet.appendChild(d);
-    });
-    box.appendChild(allDet);
-  }
 }
 function renderSimHistory(){
   const box=$('simHistory');if(!box)return;
@@ -3368,7 +3446,7 @@ function renderSimHistory(){
         };
         const cBtn=document.createElement('button');cBtn.className='btn ghost sm';cBtn.textContent='复制整场问财哥';
         cBtn.onclick=async()=>{
-          try{const r=await apiFetch('/api/session?id='+encodeURIComponent(s.id));const d=await r.json();if(r.ok&&d.session)askCaigeLeft({title:`整场统一复盘 · ${d.session.name}`,contextText:formatArchiveForReview(d.session),question:'请结合我整场的 VPIP/PFR、大底池关键手、错题共性与阶段策略，帮我做一次统一的赛后复盘并给出下一步训练重点。'});else toast('读取档案失败')}
+          try{const r=await apiFetch('/api/session?id='+encodeURIComponent(s.id));const d=await r.json();if(r.ok&&d.session)askCaigeLeft({title:`整场统一复盘 · ${d.session.name}`,contextText:formatArchiveForReview(d.session),question:FULL_REVIEW_Q});else toast('读取档案失败')}
           catch{toast('读取档案失败')}
         };
         right.append(vBtn,cBtn);kv.append(left,right);rows.appendChild(kv);
@@ -3496,6 +3574,7 @@ function showSimEnd(){
     <div class="stats"><div class="stat"><div class="l">决策次数</div><div class="v">${d.length}</div></div><div class="stat"><div class="l">正确率</div><div class="v">${d.length?acc+'%':'—'}</div></div><div class="stat"><div class="l">错误</div><div class="v">${mis.length}</div></div><div class="stat"><div class="l">打了几手</div><div class="v">${G.played}</div></div></div>${G.mode==='cash'?cashEndHTML():''}
     <div style="margin-top:14px">${Object.entries(byCat).map(([k,v])=>`<div class="kv"><span>${k}</span><b>${v.n} 次 · 错 ${v.bad} 次</b></div>`).join('')}</div>
     <h3 style="margin:18px 0 8px">错误回顾</h3><div id="misList" style="display:grid;gap:10px"></div>
+    <div id="endHandsSection"></div>
     <div class="row" style="margin-top:16px"><button class="btn gold sm" id="aiRev">财哥赛后复盘</button><button class="btn ghost sm" id="aiRevLeft">复制整场复盘</button><button class="btn ghost sm" id="simAgain">再来一场同样的</button><button class="btn ghost sm" id="simBack">换一个场景</button></div><div id="aiRevOut" hidden></div>`;
   if(inSidecar()||AI.proxy||/^https?:$/.test(location.protocol)){
     $('saveArcNote').textContent='正在保存整场完整档案…';
@@ -3514,8 +3593,9 @@ function showSimEnd(){
     el.querySelector('[data-act="explain"]').onclick=()=>aiExplain(x,out);
     el.querySelector('[data-act="left"]').onclick=()=>askCaigeLeft({title:`第 ${x.hand} 手 · ${STREET_CN[x.street]}错题复盘`,contextText:recContextText(x)});
     ml.appendChild(el)});
+  renderArchiveHandsSection($('endHandsSection'),arc);
   $('aiRev').onclick=()=>aiReview($('aiRevOut'));
-  $('aiRevLeft').onclick=()=>askCaigeLeft({title:`整场统一复盘 · ${arc.name}`,contextText:formatArchiveForReview(arc),question:'请结合我整场的 VPIP/PFR、大底池关键手、错题共性与阶段策略，帮我做一次统一的赛后复盘并给出下一步训练重点。'});
+  $('aiRevLeft').onclick=()=>askCaigeLeft({title:`整场统一复盘 · ${arc.name}`,contextText:formatArchiveForReview(arc),question:FULL_REVIEW_Q});
   const key=G.key,cfg=G.cfg;$('simAgain').onclick=()=>startSim(key,cfg);
   $('simBack').onclick=()=>{$('simEnd').hidden=true;$('simPick').hidden=false;renderScnPick()};
   if(AI.cfg.review&&aiUsable()&&d.length>=3)aiReview($('aiRevOut'));
