@@ -357,6 +357,7 @@ footer{margin-top:36px;color:var(--muted);font-size:12.5px;border-top:1px solid 
       <p class="note" style="max-width:68ch">这些是锦标赛场景。每个场景打满固定手数，中途出局会自动重新坐下继续练。对手有紧弱、标准、松凶、跟注站四种风格。每次轮到你行动，系统都会按课程里的范围和底池赔率判断对错，并说明理由。配置 AI 接口后，还可以让 AI 详细讲解错误、扮演对手，并在赛后复盘。</p>
     </div>
     <div class="scn-grid" id="scnGrid"></div>
+    <div class="table" id="leakReport" hidden></div>
     <div class="table" id="simHistory"></div>
   </div>
   <div id="simPlay" hidden>
@@ -2123,6 +2124,12 @@ const STYLES={
 const STYLE_POOL=['tight','tight','reg','reg','reg','lag','lag','station','station'];
 const BOT_NAMES=['老王','阿杰','小鱼','冷面','大熊','Koala','Mike','Lena','鱼丸','老K','阿珍','Tony','小周','石头','Ruby','阿飞','胖虎','七七','木子','Leo','阿光','豆豆','Sam','白鲸','小马','Nina'];
 const SCN={
+  midLeak:{n:'中盘纪律特训',sub:'25–75 BB · 专治 L4–L6 失血',lvl:3,lv:TCH_LV,heroBB:[45,70],oppBB:[35,95],field:24,paid:4,hands:35,hpl:10,tch:true,freezeout:true,tickets:TCH_TICKETS,pool:TCH_MIX.mixed.pool,feed:'midLeak',
+    goal:'前中位秒弃弱杂花 Ax/Kx，面对 3-bet 与大注果断止损',
+    desc:'专治你 25–99 BB 的 71% 不肯弃牌漏点：定向提高杂花 Ax/Kx、弱同花 A 与中对发牌权重，强制打磨中盘弃牌纪律，出局自动重坐练满 35 手。'},
+  shortBurst:{n:'极短码冲圈特训',sub:'8–13 BB · 泡沫 ICM 高压',lvl:7,lv:TCH_LV,heroBB:[8,13],oppBB:[8,28],field:20,paid:16,hands:30,hpl:10,pool:TCH_MIX.mixed.pool,feed:'shortBurst',
+    goal:'先手果断全下绝不平跟，面对全下按泡沫 ICM 敢弃牌',
+    desc:'专治涨盲极短码（<12 BB）21.8% 高错误率：全桌处于泡沫前夕，高压连刷先手全下推弃与面对全下的 ICM 防守，打满 30 手。'},
   short:{n:'短码推弃',sub:'8–14 BB · 中期',lvl:8,heroBB:[8,14],oppBB:[6,45],field:240,paid:36,hands:30,hpl:10,
     desc:'筹码只剩 8 到 14 个大盲，练习全下或弃牌，以及面对别人全下时跟不跟。'},
   mid:{n:'中码偷盲与反推',sub:'22–35 BB · 中期',lvl:6,heroBB:[22,35],oppBB:[10,70],field:400,paid:60,hands:30,hpl:10,
@@ -2275,6 +2282,33 @@ function waitNext(){
   return new Promise(res=>{G.nextRes=res;renderActions()});
 }
 
+function pickDeckPair(d,fn){
+  const hits=[];
+  for(let i=0;i<d.length;i++)for(let j=i+1;j<d.length;j++)if(fn(d[i],d[j]))hits.push([i,j]);
+  if(!hits.length)return null;
+  const [i,j]=hits[ri(0,hits.length-1)];
+  const b=d.splice(j,1)[0],a=d.splice(i,1)[0];
+  return Math.random()<.5?[a,b]:[b,a];
+}
+function dealTargetedHero(d,feed){
+  if(!feed)return null;
+  const r=Math.random();
+  if(feed==='midLeak'&&r<0.6){
+    const w=Math.random();
+    if(w<0.35)return pickDeckPair(d,(a,b)=>a.s!==b.s&&((a.r===14&&b.r>=2&&b.r<=9)||(b.r===14&&a.r>=2&&a.r<=9)));
+    if(w<0.60)return pickDeckPair(d,(a,b)=>a.s!==b.s&&(((a.r===13||a.r===12)&&b.r>=4&&b.r<=11)||((b.r===13||b.r===12)&&a.r>=4&&a.r<=11)));
+    if(w<0.80)return pickDeckPair(d,(a,b)=>a.s===b.s&&((a.r===14&&b.r>=2&&b.r<=7)||(b.r===14&&a.r>=2&&a.r<=7)));
+    return pickDeckPair(d,(a,b)=>a.r===b.r&&a.r>=7&&a.r<=10);
+  }
+  if(feed==='shortBurst'&&r<0.55){
+    const w=Math.random();
+    if(w<0.45)return pickDeckPair(d,(a,b)=>(a.s!==b.s&&((a.r===14&&b.r>=2&&b.r<=10)||(b.r===14&&a.r>=2&&a.r<=10)))||(a.s===b.s&&((a.r===13&&b.r>=7&&b.r<=12)||(b.r===13&&a.r>=7&&a.r<=12))));
+    if(w<0.75)return pickDeckPair(d,(a,b)=>a.r===b.r&&a.r>=2&&a.r<=8);
+    return pickDeckPair(d,(a,b)=>a.s===b.s&&((a.r>=8&&a.r<=12&&b.r>=8&&b.r<=12&&Math.abs(a.r-b.r)<=3)));
+  }
+  return null;
+}
+
 async function playHand(){
   const occ=[];for(let k=1;k<=G.N;k++){const i=(G.btn+k)%G.N;if(G.seats[i])occ.push(i)}
   const cashG=G.mode==='cash',[sb,bb,anteVal]=cashG?[CASH_BB/2,CASH_BB,0]:lvAt(G.lvl),n=occ.length,ante=cashG?0:(anteVal!=null?anteVal:bb);
@@ -2285,7 +2319,8 @@ async function playHand(){
     const mids=occ.slice(2,n-1),ear=cashG?['UTG','HJ','CO']:EARLY,names=ear.slice(Math.max(0,ear.length-mids.length));mids.forEach((s,i)=>G.seats[s].pos=names[i])}
   const d=deck();
   H={board:[],deck:d,street:0,curBet:bb,minRaise:bb,raises:0,pfRaises:0,lastAgg:null,pfr:null,acts:[],dead:0,sb,bb,ante,reveal:false,actor:null,no:G.played+1};
-  tablePlayers().forEach(p=>{p.cards=[d.pop(),d.pop()]});
+  const hPick=dealTargetedHero(d,G.S&&G.S.feed);
+  tablePlayers().forEach(p=>{p.cards=(p.isHero&&hPick)?hPick:[d.pop(),d.pop()]});
   const bbP=G.seats[bbS],sbP=G.seats[sbS];
   const a=Math.min(ante,bbP.stack);bbP.stack-=a;H.dead=a;if(!bbP.stack)bbP.allin=true;
   commit(sbP,sb);commit(bbP,bb);
@@ -3423,7 +3458,51 @@ function renderSessionDetail(box,arc){
     top.append(sp,btn);el.append(top,note);box.appendChild(el);
   });
 }
+async function renderLeakReport(){
+  const box=$('leakReport');if(!box)return;
+  if(!(inSidecar()||AI.proxy||/^https?:$/.test(location.protocol))){box.hidden=true;return}
+  try{
+    const r=await apiFetch('/api/stats');if(!r.ok)return;
+    const j=await r.json(),st=j&&j.stats;if(!st||!st.sessions){box.hidden=true;return}
+    box.hidden=false;box.innerHTML='';
+    const hdr=document.createElement('div');hdr.className='row';hdr.style.cssText='justify-content:space-between;align-items:center;margin-bottom:10px';
+    hdr.innerHTML=`<div><div class="eyebrow">个人战绩薄弱点体检 · ${st.sessions} 场（${st.totalDec} 次决策）</div><h3 style="margin-top:4px">大盲深度漏点与靶向特训建议</h3></div>`;
+    const acts=document.createElement('div');acts.className='row';acts.style.gap='8px';
+    const b1=document.createElement('button');b1.className='btn gold sm';b1.textContent='开练：中盘纪律 (35手)';b1.onclick=()=>startSim('midLeak');
+    const b2=document.createElement('button');b2.className='btn ghost sm';b2.textContent='开练：极短码冲圈 (30手)';b2.onclick=()=>startSim('shortBurst');
+    acts.append(b1,b2);hdr.appendChild(acts);box.appendChild(hdr);
+    const kpi=document.createElement('div');kpi.className='stats';
+    const midTxt=st.midAcc!=null?`${st.midAcc}%${st.recentMidAcc!=null?`（近5场 ${st.recentMidAcc}%）`:''}`:'—';
+    const shTxt=st.shortAcc!=null?`${st.shortAcc}%${st.recentShortAcc!=null?`（近5场 ${st.recentShortAcc}%）`:''}`:'—';
+    [['有效场次',`${st.sessions} 场`],['前 3 进圈率',`${st.itmPct}%（${st.itm} 次）`],['中盘 25–99 BB 正确率',midTxt],['极短码 <12 BB 正确率',shTxt]].forEach(([l,v])=>{
+      const d=document.createElement('div');d.className='stat';d.innerHTML='<div class="l"></div><div class="v" style="font-size:16px"></div>';
+      d.querySelector('.l').textContent=l;d.querySelector('.v').textContent=v;kpi.appendChild(d);
+    });
+    box.appendChild(kpi);
+    const bkWrap=document.createElement('div');bkWrap.style.marginTop='12px';
+    (st.buckets||[]).forEach(b=>{
+      if(!b.dec)return;
+      const kv=document.createElement('div');kv.className='kv';
+      const s=document.createElement('span'),val=document.createElement('b');
+      s.textContent=`${b.label}（${b.dec} 次 · 错 ${b.bad} 次）`;
+      val.textContent=`${b.acc}%`;
+      if(b.acc<84)val.style.color='var(--bad)';else if(b.acc>=86)val.style.color='var(--good)';
+      kv.append(s,val);bkWrap.appendChild(kv);
+    });
+    box.appendChild(bkWrap);
+    const g2=document.createElement('div');g2.className='grid2';g2.style.marginTop='12px';
+    const mkList=(title,arr)=>{
+      const w=document.createElement('div');const h=document.createElement('div');h.className='note';h.style.cssText='font-weight:700;margin-bottom:4px;color:var(--brass)';h.textContent=title;w.appendChild(h);
+      if(!arr||!arr.length){const p=document.createElement('p');p.className='note';p.textContent='暂无明显错误样本';w.appendChild(p);return w}
+      arr.forEach(x=>{const r=document.createElement('div');r.className='kv';const s=document.createElement('span'),b=document.createElement('b');s.textContent=x.name;b.textContent=`${x.count} 次`;r.append(s,b);w.appendChild(r)});
+      return w;
+    };
+    g2.append(mkList('中盘（25–99 BB）最易失血手牌',st.topHandLeaks),mkList('中盘高频坏习惯（行动偏差）',st.midPatterns));
+    box.appendChild(g2);
+  }catch{box.hidden=true}
+}
 function renderSimHistory(){
+  renderLeakReport();
   const box=$('simHistory');if(!box)return;
   const h=(P.sim||[]).slice(-8).reverse();
   box.innerHTML=`<h3 style="margin-bottom:8px">最近成绩与复盘档案</h3><div id="simHistRows"></div><div id="simHistoryDetail" hidden style="margin-top:14px;padding-top:14px;border-top:1px dashed var(--felt-line)"></div>`;
@@ -3493,11 +3572,12 @@ function renderSimStatus(){
   }else{
     const [sb,bb,anteVal]=lvAt(G.lvl),ante=anteVal!=null?anteVal:bb,curHpl=(G.S.tch&&G.lvl>=6&&G.S.hpl2)?G.S.hpl2:G.S.hpl,nx=Math.max(1,curHpl-(G.lvlHands||0));
     rows=[[G.S.tch?`L${G.lvl+1} 盲注 / 前注`:'盲注 / 前注',`${sb}/${bb} · ${ante}（${nx} 手后升级）`],['剩余人数',`${G.field}${mtt?' / '+G.S.field:''} 人 · 前 ${G.paid} 名有${G.S.tickets?'门票':'奖金'}${G.S.freezeout?'（不可重买）':''}`]];
-    if(G.S.tch){
-      const sc=(G.S&&G.S.startChips)||35000,startBB=Math.round(sc/Math.max(1,bb));
+    if(G.S.tch&&G.S.startChips){
+      const sc=G.S.startChips,startBB=Math.round(sc/Math.max(1,bb));
       const stg=startBB>=150?`超深发育（起始码约 ${startBB} BB · 15 倍隐含赔率）`:startBB>=35?`中盘紧凶收割（起始码约 ${startBB} BB · 抓大注）`:`暴涨推弃续命（起始码约 ${startBB} BB · 推弃 & 偷盲）`;
       rows.push(['特训阶段',`L${G.lvl+1} ${stg}${G.S.sticky?' · 超级黏池桌':''}`]);
     }
+    if(G.S.goal)rows.push(['特训目标',G.S.goal]);
     if(mtt)rows.push(['平均筹码',fBB(G.total/G.field)],['你的排名',rankText()],['奖励',`进圈 ${prizeText(G.paid)} · 冠军 ${prizeText(1)}`],['已打手数',String(G.played)]);
     else rows.push(['已打手数',`${G.played}/${G.S.hands}${G.rebuys?` · 重新坐下 ${G.rebuys} 次`:''}`]);
   }

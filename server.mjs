@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import { dirname, join, extname } from 'node:path';
 import {
   antigravityChat,
+  computeLeakStats,
   listSessionArchives,
   openCaigeConversation,
   patchSharedStore,
@@ -121,6 +122,9 @@ const server = http.createServer(async (req, res) => {
   }
   if (req.method === 'GET' && path === '/api/sessions') {
     return send(res, 200, { sessions: listSessionArchives() });
+  }
+  if (req.method === 'GET' && path === '/api/stats') {
+    return send(res, 200, { ok: true, stats: computeLeakStats() });
   }
   if (req.method === 'GET' && path === '/api/session') {
     const id = new URL(req.url, 'http://x').searchParams.get('id') || 'latest';

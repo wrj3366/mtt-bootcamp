@@ -1,6 +1,6 @@
 // Shared Antigravity local bridge & persistent store for MTT Bootcamp
 // Used by both `server.mjs` (browser http://127.0.0.1:8787) and the Antigravity Sidecar plugin.
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -378,4 +378,119 @@ export function saveSessionArchive(session) {
   const list = [summary, ...listSessionArchives().filter((x) => x && x.id !== id)].slice(0, 30);
   writePublicJson(SESSIONS_INDEX, list);
   return { id, summary };
+}
+
+function classifyLeakHand(cards = '') {
+  const rs = String(cards).match(/10|[AKQJ2-9]/g) || [];
+  const suits = String(cards).match(/[♠♥♦♣]/g) || [];
+  if (rs.length !== 2) return '其他边缘牌';
+  if (rs[0] === rs[1]) return `口袋对(${rs[0]}${rs[1]})`;
+  const suited = suits.length === 2 && suits[0] === suits[1];
+  if (rs.includes('A')) return suited ? '同花 Ax' : '杂花 Ax';
+  if (rs.includes('K') || rs.includes('Q')) return suited ? '同花 Kx/Qx' : '杂花 Kx/Qx';
+  return suited ? '中小同花' : '中小杂花';
+}
+
+export function computeLeakStats() {
+  const bucketDefs = [
+    ['ge100', '超深 (>=100 BB)', (b) => b >= 100],
+    ['b50_99', '深码 (50-99 BB)', (b) => b >= 50 && b < 100],
+    ['b25_49', '中码 (25-49 BB)', (b) => b >= 25 && b < 50],
+    ['b12_24', '中短码 (12-24 BB)', (b) => b >= 12 && b < 25],
+    ['lt12', '极短码 (<12 BB)', (b) => b < 12],
+  ];
+  const buckets = Object.fromEntries(bucketDefs.map(([k, label]) => [k, { key: k, label, dec: 0, bad: 0 }]));
+  const allPat = {};
+  const midPat = {};
+  const midHands = {};
+  let sessions = 0, itm = 0, totalDec = 0, totalBad = 0;
+  let midDec = 0, midBad = 0, shortDec = 0, shortBad = 0;
+  const perSession = [];
+
+  let files = [];
+  try {
+    if (existsSync(SESSIONS_DIR)) {
+      files = readdirSync(SESSIONS_DIR)
+        .filter((f) => f.endsWith('.json') && f !== 'index.json' && f !== 'latest.json')
+        .sort();
+    }
+  } catch {
+    files = [];
+  }
+
+  for (const f of files) {
+    let s;
+    try {
+      s = JSON.parse(readFileSync(join(SESSIONS_DIR, f), 'utf8'));
+    } catch {
+      continue;
+    }
+    const hands = Array.isArray(s?.hands) ? s.hands : [];
+    if (!hands.length) continue;
+    sessions++;
+    if (/夺得冠军|第 [123] 名/.test(s.result || '')) itm++;
+    let sMidDec = 0, sMidBad = 0, sShortDec = 0, sShortBad = 0;
+
+    for (const h of hands) {
+      const bb = Number(h.heroStartBB) || 0;
+      const bKey = (bucketDefs.find(([, , fn]) => fn(bb)) || bucketDefs[4])[0];
+      const inMid = bb >= 25 && bb < 100;
+      const inShort = bb < 12;
+      for (const d of h.decisions || []) {
+        const isBad = d.res === 'no';
+        totalDec++;
+        if (isBad) totalBad++;
+        buckets[bKey].dec++;
+        if (isBad) buckets[bKey].bad++;
+        if (inMid) {
+          midDec++; sMidDec++;
+          if (isBad) { midBad++; sMidBad++; }
+        }
+        if (inShort) {
+          shortDec++; sShortDec++;
+          if (isBad) { shortBad++; sShortBad++; }
+        }
+        if (isBad) {
+          const patKey = `${d.cat || '其他'} | 选${d.action} -> 推${d.rec}`;
+          allPat[patKey] = (allPat[patKey] || 0) + 1;
+          if (inMid) {
+            midPat[patKey] = (midPat[patKey] || 0) + 1;
+            const hg = classifyLeakHand(h.cards);
+            midHands[hg] = (midHands[hg] || 0) + 1;
+          }
+        }
+      }
+    }
+    perSession.push({ sMidDec, sMidBad, sShortDec, sShortBad });
+  }
+
+  const recent5 = perSession.slice(-5);
+  const rMidDec = recent5.reduce((a, x) => a + x.sMidDec, 0);
+  const rMidBad = recent5.reduce((a, x) => a + x.sMidBad, 0);
+  const rShortDec = recent5.reduce((a, x) => a + x.sShortDec, 0);
+  const rShortBad = recent5.reduce((a, x) => a + x.sShortBad, 0);
+  const pct = (dec, bad) => (dec ? Math.round(((dec - bad) / dec) * 1000) / 10 : null);
+  const topN = (obj, n) => Object.entries(obj).sort((a, b) => b[1] - a[1]).slice(0, n).map(([name, count]) => ({ name, count }));
+
+  return {
+    sessions,
+    itm,
+    itmPct: sessions ? Math.round((itm / sessions) * 1000) / 10 : 0,
+    totalDec,
+    totalBad,
+    totalAcc: pct(totalDec, totalBad) ?? 0,
+    buckets: bucketDefs.map(([k]) => ({
+      ...buckets[k],
+      acc: pct(buckets[k].dec, buckets[k].bad) ?? 0,
+    })),
+    midDec,
+    midAcc: pct(midDec, midBad),
+    recentMidAcc: pct(rMidDec, rMidBad),
+    shortDec,
+    shortAcc: pct(shortDec, shortBad),
+    recentShortAcc: pct(rShortDec, rShortBad),
+    topHandLeaks: topN(midHands, 5),
+    topPatterns: topN(allPat, 5),
+    midPatterns: topN(midPat, 4),
+  };
 }
