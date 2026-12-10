@@ -2123,6 +2123,13 @@ const STYLES={
 };
 const STYLE_POOL=['tight','tight','reg','reg','reg','lag','lag','station','station'];
 const BOT_NAMES=['老王','阿杰','小鱼','冷面','大熊','Koala','Mike','Lena','鱼丸','老K','阿珍','Tony','小周','石头','Ruby','阿飞','胖虎','七七','木子','Leo','阿光','豆豆','Sam','白鲸','小马','Nina'];
+const TCH_LV=[[100,100,100],[100,200,200],[200,400,400],[300,600,600],[400,800,800],[500,1000,1000],[1000,2000,2000],[2000,4000,4000],[3000,6000,6000],[5000,20000,20000],[10000,20000,20000],[20000,40000,40000],[20000,40000,40000]];
+const TCH_TICKETS=[18,11,7];
+const TCH_MIX={
+  wild:{n:'10 BB 疯桌',pool:['lag','lag','lag','lag','station','station','station','tight']},
+  sticky:{n:'超级黏池桌（Open 3 BB 跟一圈）',pool:['station','station','station','station','station','lag','lag','tight']},
+  mixed:{n:'混合野桌',pool:['lag','lag','lag','station','station','reg','reg','tight']},
+};
 const SCN={
   midLeak:{n:'中盘纪律特训',sub:'25–75 BB · 专治 L4–L6 失血',lvl:3,lv:TCH_LV,heroBB:[45,70],oppBB:[35,95],field:24,paid:4,hands:35,hpl:10,tch:true,freezeout:true,tickets:TCH_TICKETS,pool:TCH_MIX.mixed.pool,feed:'midLeak',
     goal:'前中位秒弃弱杂花 Ax/Kx，面对 3-bet 与大注果断止损',
@@ -2145,13 +2152,6 @@ const SIM_HERO=4,EARLY=['UTG','UTG+1','MP','LJ','HJ','CO'],ACT_CN={fold:'弃牌'
 let G=null,H=null;
 const simOpt={speed:ls.get('simSpeed','normal'),auto:ls.get('simAuto',true),showStyle:ls.get('simStyle',true)};
 function payoutTable(paid){const w=[];for(let i=1;i<=paid;i++)w.push(1/Math.pow(i,.85));const s=w.reduce((a,b)=>a+b,0);return w.map(x=>x/s*100)}
-const TCH_LV=[[100,100,100],[100,200,200],[200,400,400],[300,600,600],[400,800,800],[500,1000,1000],[1000,2000,2000],[2000,4000,4000],[3000,6000,6000],[5000,20000,20000],[10000,20000,20000],[20000,40000,40000],[20000,40000,40000]];
-const TCH_TICKETS=[18,11,7];
-const TCH_MIX={
-  wild:{n:'10 BB 疯桌',pool:['lag','lag','lag','lag','station','station','station','tight']},
-  sticky:{n:'超级黏池桌（Open 3 BB 跟一圈）',pool:['station','station','station','station','station','lag','lag','tight']},
-  mixed:{n:'混合野桌',pool:['lag','lag','lag','station','station','reg','reg','tight']},
-};
 function lvAt(i,S){
   const src=S||(G&&G.S);
   if(src&&src.lv){
